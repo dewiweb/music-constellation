@@ -149,7 +149,7 @@ npm run tauri:build
 
 The AppImage will be generated in:
 ```
-frontend/src-tauri/target/release/bundle/appimage/Music Constellation_2.0.0_amd64.AppImage
+frontend/src-tauri/target/release/bundle/appimage/Music Constellation_2.1.0_amd64.AppImage
 ```
 
 ### User Data Location

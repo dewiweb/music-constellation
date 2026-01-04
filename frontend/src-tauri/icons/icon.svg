@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#1a1a2e"/>
+      <stop offset="100%" style="stop-color:#16213e"/>
+    </linearGradient>
+    <linearGradient id="node1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#4CAF50"/>
+      <stop offset="100%" style="stop-color:#2E7D32"/>
+    </linearGradient>
+    <linearGradient id="node2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#2196F3"/>
+      <stop offset="100%" style="stop-color:#1565C0"/>
+    </linearGradient>
+    <linearGradient id="node3" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#9C27B0"/>
+      <stop offset="100%" style="stop-color:#6A1B9A"/>
+    </linearGradient>
+    <linearGradient id="node4" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#FF9800"/>
+      <stop offset="100%" style="stop-color:#E65100"/>
+    </linearGradient>
+  </defs>
+  
+  <!-- Background circle -->
+  <circle cx="256" cy="256" r="240" fill="url(#bg)"/>
+  
+  <!-- Constellation lines -->
+  <g stroke="#ffffff" stroke-width="2" stroke-opacity="0.3">
+    <line x1="256" y1="140" x2="160" y2="240"/>
+    <line x1="256" y1="140" x2="352" y2="240"/>
+    <line x1="160" y1="240" x2="200" y2="340"/>
+    <line x1="352" y1="240" x2="312" y2="340"/>
+    <line x1="200" y1="340" x2="312" y2="340"/>
+    <line x1="160" y1="240" x2="100" y2="300"/>
+    <line x1="352" y1="240" x2="412" y2="300"/>
+  </g>
+  
+  <!-- Star sparkles -->
+  <g fill="#ffffff" fill-opacity="0.6">
+    <circle cx="120" cy="180" r="3"/>
+    <circle cx="400" cy="160" r="2"/>
+    <circle cx="380" cy="380" r="2.5"/>
+    <circle cx="130" cy="360" r="2"/>
+    <circle cx="256" cy="420" r="3"/>
+  </g>
+  
+  <!-- Main genre node (green) -->
+  <circle cx="256" cy="140" r="45" fill="url(#node1)"/>
+  <g fill="#ffffff" transform="translate(256,140)">
+    <circle cx="-12" cy="-8" r="8"/>
+    <circle cx="12" cy="-8" r="8"/>
+    <rect x="-20" y="-8" width="4" height="24" rx="2"/>
+    <rect x="16" y="-8" width="4" height="24" rx="2"/>
+  </g>
+  
+  <!-- Artist nodes (blue) -->
+  <circle cx="160" cy="240" r="35" fill="url(#node2)"/>
+  <circle cx="352" cy="240" r="35" fill="url(#node2)"/>
+  
+  <!-- Album nodes (purple) -->
+  <circle cx="200" cy="340" r="28" fill="url(#node3)"/>
+  <circle cx="312" cy="340" r="28" fill="url(#node3)"/>
+  
+  <!-- Track nodes (orange) -->
+  <circle cx="100" cy="300" r="20" fill="url(#node4)"/>
+  <circle cx="412" cy="300" r="20" fill="url(#node4)"/>
+  
+  <!-- Outer ring -->
+  <circle cx="256" cy="256" r="240" fill="none" stroke="#ffffff" stroke-width="3" stroke-opacity="0.2"/>
+</svg>

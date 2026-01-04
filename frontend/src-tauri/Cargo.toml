@@ -1,6 +1,6 @@
 [package]
 name = "music-constellation"
-version = "2.0.0"
+version = "2.1.0"
 description = "Music library visualization with interactive force-directed graph"
 authors = ["Music Constellation"]
 license = "MIT"
