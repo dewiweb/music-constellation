@@ -1,0 +1,35 @@
+{
+  "name": "music-constellation-ui",
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src --ext .ts,.tsx",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@pixi/react": "^7.1.2",
+    "@tanstack/solid-query": "^5.17.0",
+    "d3-force": "^3.0.0",
+    "d3-quadtree": "^3.0.1",
+    "pixi.js": "^7.3.3",
+    "solid-js": "^1.8.11"
+  },
+  "devDependencies": {
+    "@tauri-apps/api": "^2.9.1",
+    "@tauri-apps/cli": "^2.9.6",
+    "@types/d3-force": "^3.0.9",
+    "@types/d3-quadtree": "^3.0.6",
+    "autoprefixer": "^10.4.16",
+    "postcss": "^8.4.33",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5.3.3",
+    "vite": "^5.0.11",
+    "vite-plugin-solid": "^2.8.2"
+  }
+}

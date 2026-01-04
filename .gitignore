@@ -1,0 +1,79 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# PyInstaller
+backend/dist/
+backend/build/
+*.spec
+
+# Virtual environments
+venv/
+.venv/
+.venv-bundle/
+ENV/
+env/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/.cache/
+*.tsbuildinfo
+
+# Tauri / Rust
+frontend/src-tauri/target/
+*.AppImage
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+logs/
+
+# Database (keep uploads separate)
+*.db
+*.sqlite
+*.sqlite3
+data/
+
+# Cache
+.cache/
+*.cache
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test
+.coverage
+htmlcov/
+.pytest_cache/
+.mypy_cache/
