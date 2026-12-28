@@ -1,9 +1,25 @@
 """Application configuration using Pydantic Settings"""
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+DEFAULT_DATABASE_PATH = Path("./data/library.db")
+
+
+def get_user_data_dir() -> Path:
+    """Directory used for writable application data on desktop systems."""
+    xdg_data_home = os.environ.get("XDG_DATA_HOME")
+    base_dir = Path(xdg_data_home) if xdg_data_home else Path.home() / ".local" / "share"
+    return base_dir / "music-constellation"
+
+
+def get_user_database_path() -> Path:
+    """Default location of an uploaded beets database."""
+    return get_user_data_dir() / "library.db"
 
 
 class Settings(BaseSettings):
@@ -27,7 +43,7 @@ class Settings(BaseSettings):
     workers: int = 4
     
     # Database
-    database_path: Path = Path("./data/library.db")
+    database_path: Path = DEFAULT_DATABASE_PATH
     database_echo: bool = False
     
     # Redis Cache

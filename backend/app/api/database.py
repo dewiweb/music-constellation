@@ -1,5 +1,4 @@
 """Database management API endpoints"""
-import os
 import shutil
 from pathlib import Path
 
@@ -11,11 +10,12 @@ from app.models import APIResponse
 from app.models.schemas import DatabaseStatus
 from app.services import MusicService
 from app.core.cache import cache_manager
+from app.core.config import get_user_data_dir, settings
 
 router = APIRouter()
 
 # Use writable directory in user's home for AppImage compatibility
-UPLOAD_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "music-constellation"
+UPLOAD_DIR = get_user_data_dir()
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 

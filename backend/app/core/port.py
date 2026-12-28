@@ -44,7 +44,17 @@ def cleanup_port_file() -> None:
 
 
 def get_server_port() -> int:
-    """Get an available port and write it to the port file."""
-    port = find_available_port()
+    """Get the configured port, or find an available one, and write it to the port file."""
+    configured_port = os.environ.get("MUSIC_CONSTELLATION_PORT")
+    if configured_port:
+        try:
+            port = int(configured_port)
+            if not 1 <= port <= 65535:
+                raise ValueError
+        except ValueError:
+            raise RuntimeError(f"Invalid MUSIC_CONSTELLATION_PORT: {configured_port}")
+    else:
+        port = find_available_port()
+
     write_port_file(port)
     return port

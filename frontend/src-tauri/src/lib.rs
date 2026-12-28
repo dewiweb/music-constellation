@@ -1,12 +1,117 @@
-use tauri::Manager;
-use std::process::Command;
-use std::env;
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, Mutex};
+
+use tauri::{Manager, RunEvent};
+use tauri_plugin_shell::process::{CommandChild, CommandEvent};
+use tauri_plugin_shell::ShellExt;
+
+type SharedBackendChild = Arc<Mutex<Option<CommandChild>>>;
+
+#[derive(Default)]
+struct BackendPort(AtomicU16);
+
+#[tauri::command]
+fn get_backend_port(state: tauri::State<'_, BackendPort>) -> Option<u16> {
+  match state.inner().0.load(Ordering::Relaxed) {
+    0 => None,
+    port => Some(port),
+  }
+}
+
+fn find_available_port() -> Option<u16> {
+  for port in 8001..=8099 {
+    if TcpListener::bind(("0.0.0.0", port)).is_ok() {
+      return Some(port);
+    }
+  }
+
+  TcpListener::bind(("0.0.0.0", 0))
+    .ok()?
+    .local_addr()
+    .ok()
+    .map(|address| address.port())
+}
+
+fn kill_backend(backend_child: &SharedBackendChild) {
+  let child = backend_child
+    .lock()
+    .ok()
+    .and_then(|mut slot| slot.take());
+
+  if let Some(child) = child {
+    let pid = child.pid();
+    match child.kill() {
+      Ok(()) => eprintln!("Backend process {pid} stopped"),
+      Err(error) => eprintln!("Failed to stop backend process {pid}: {error}"),
+    }
+  }
+}
+
+fn spawn_backend(app: &tauri::App, backend_child: SharedBackendChild, port: u16) -> bool {
+  eprintln!("Starting backend on port {port}");
+
+  let command = match app.shell().sidecar("music-constellation-backend") {
+    Ok(command) => command,
+    Err(error) => {
+      eprintln!("Backend binary not found: {error}");
+      return false;
+    }
+  };
+
+  let command = command
+    .env("MUSIC_CONSTELLATION_PORT", port.to_string())
+    .set_process_group(true)
+    .kill_on_drop(true);
+
+  match command.spawn() {
+    Ok((mut rx, child)) => {
+      eprintln!("Backend started with PID: {}", child.pid());
+      if let Ok(mut slot) = backend_child.lock() {
+        *slot = Some(child);
+      }
+
+      tauri::async_runtime::spawn(async move {
+        while let Some(event) = rx.recv().await {
+          match event {
+            CommandEvent::Stdout(line) => {
+              println!("backend: {}", String::from_utf8_lossy(&line).trim_end());
+            }
+            CommandEvent::Stderr(line) => {
+              eprintln!("backend: {}", String::from_utf8_lossy(&line).trim_end());
+            }
+            CommandEvent::Error(error) => {
+              eprintln!("backend output error: {error}");
+            }
+            CommandEvent::Terminated(status) => {
+              eprintln!(
+                "Backend exited (code: {:?}, signal: {:?})",
+                status.code, status.signal
+              );
+            }
+            _ => {}
+          }
+        }
+      });
+      true
+    }
+    Err(error) => {
+      eprintln!("Failed to start backend: {error}");
+      false
+    }
+  }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  tauri::Builder::default()
+  let backend_child: SharedBackendChild = Arc::new(Mutex::new(None));
+  let backend_child_for_setup = Arc::clone(&backend_child);
+
+  let app = tauri::Builder::default()
     .plugin(tauri_plugin_shell::init())
-    .setup(|app| {
+    .manage(BackendPort::default())
+    .invoke_handler(tauri::generate_handler![get_backend_port])
+    .setup(move |app| {
       if cfg!(debug_assertions) {
         app.handle().plugin(
           tauri_plugin_log::Builder::default()
@@ -14,43 +119,32 @@ pub fn run() {
             .build(),
         )?;
       }
-      
-      // Find backend binary - try multiple locations
-      let exe_dir = env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|p| p.to_path_buf()));
-      
-      // Possible paths for the backend binary
-      let possible_paths: Vec<std::path::PathBuf> = vec![
-        // AppImage: in usr/bin (Tauri strips the arch suffix)
-        exe_dir.clone().map(|d| d.join("music-constellation-backend")).unwrap_or_default(),
-        // Dev: in binaries folder with arch suffix
-        exe_dir.clone().map(|d| d.join("../binaries/music-constellation-backend-x86_64-unknown-linux-gnu")).unwrap_or_default(),
-        // Resource dir
-        app.path().resource_dir().ok().map(|d| d.join("music-constellation-backend")).unwrap_or_default(),
-      ];
-      
-      eprintln!("Looking for backend in:");
-      for path in &possible_paths {
-        eprintln!("  - {:?} (exists: {})", path, path.exists());
-      }
-      
-      // Find first existing path
-      if let Some(backend_path) = possible_paths.into_iter().find(|p| p.exists()) {
-        eprintln!("Starting backend from: {:?}", backend_path);
-        
-        std::thread::spawn(move || {
-          match Command::new(&backend_path).spawn() {
-            Ok(child) => eprintln!("Backend started with PID: {:?}", child.id()),
-            Err(e) => eprintln!("Failed to start backend: {}", e),
-          }
-        });
+
+      if let Some(port) = find_available_port() {
+        app
+          .state::<BackendPort>()
+          .inner()
+          .0
+          .store(port, Ordering::Relaxed);
+        if !spawn_backend(app, Arc::clone(&backend_child_for_setup), port) {
+          app
+            .state::<BackendPort>()
+            .inner()
+            .0
+            .store(0, Ordering::Relaxed);
+        }
       } else {
-        eprintln!("Backend binary not found!");
+        eprintln!("No available port found for backend");
       }
-      
+
       Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("error while running tauri application");
+    .build(tauri::generate_context!())
+    .expect("error while building tauri application");
+
+  app.run(move |_app_handle, event| {
+    if matches!(event, RunEvent::Exit) {
+      kill_backend(&backend_child);
+    }
+  });
 }

@@ -2,6 +2,18 @@
 
 All notable changes to Music Constellation will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- Linux AppImage crash on newer Mesa/GLib systems (`EGL_BAD_PARAMETER` and GVFS symbol errors) by rebuilding with the fixed Tauri 2.13 bundler
+- Backend sidecar lifecycle: the desktop app now stops the whole backend process tree on exit instead of leaving orphaned servers on port 8001
+- Frontend/backend port coordination, including backend startup waiting in the webview
+- Previously uploaded beets databases are now reloaded automatically from `~/.local/share/music-constellation/library.db` when no local `./data/library.db` exists
+- Restored the missing frontend API client/type sources and removed the generated `.backend_port` artifact from version control
+
+### Security
+- Removed unused broad shell permissions and the unused shell `open` plugin configuration from the desktop webview
+
 ## [2.1.0] - 2026-01-04
 
 ### Added

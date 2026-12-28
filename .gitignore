@@ -10,8 +10,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -53,6 +53,7 @@ frontend/src-tauri/target/
 .env
 .env.local
 .env.*.local
+/.backend_port
 
 # Logs
 *.log

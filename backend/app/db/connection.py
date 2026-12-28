@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.core.config import settings
+from app.core.config import DEFAULT_DATABASE_PATH, get_user_database_path, settings
 
 # Track if database is available
 _db_available = False
@@ -21,6 +21,22 @@ def _create_engine():
         poolclass=StaticPool,
     )
 
+
+def _resolve_database_path() -> Path:
+    """Use the uploaded user database when no configured database exists."""
+    db_path = Path(settings.database_path)
+    if db_path.exists() or db_path != DEFAULT_DATABASE_PATH:
+        return db_path
+
+    user_db_path = get_user_database_path()
+    if user_db_path != db_path and user_db_path.exists():
+        settings.database_path = user_db_path
+        return user_db_path
+
+    return db_path
+
+
+_resolve_database_path()
 engine = _create_engine()
 
 async_session = async_sessionmaker(
@@ -40,7 +56,7 @@ async def init_db() -> None:
     """Initialize database connection - gracefully handle missing database"""
     global _db_available, engine, async_session
     
-    db_path = Path(settings.database_path)
+    db_path = _resolve_database_path()
     if not db_path.exists():
         print(f"Database not found at {db_path}. Upload a beets library to get started.")
         _db_available = False
