@@ -1,48 +1,54 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "music-constellation-api"
-version = "2.0.0"
-description = "Music library visualization API - Production Ready"
+version = "3.0.0"
+description = "Local desktop backend for Music Constellation"
 readme = "README.md"
 requires-python = ">=3.11"
+license = {text = "MIT"}
 dependencies = [
-    "fastapi>=0.109.0",
-    "uvicorn[standard]>=0.27.0",
-    "sqlalchemy[asyncio]>=2.0.25",
-    "aiosqlite>=0.19.0",
-    "pydantic>=2.5.0",
-    "pydantic-settings>=2.1.0",
-    "redis>=5.0.0",
-    "python-multipart>=0.0.6",
-    "aiofiles>=23.2.0",
+    "fastapi==0.170.1",
+    "uvicorn[standard]==0.58.0",
+    "pydantic==2.14.4",
+    "python-multipart==0.0.37",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=7.4.0",
-    "pytest-asyncio>=0.23.0",
-    "httpx>=0.26.0",
-    "ruff>=0.1.0",
-    "mypy>=1.8.0",
+    "pytest>=8.0",
+    "httpx>=0.28",
+    "ruff>=0.14",
+    "mypy>=1.18",
 ]
 
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+[project.scripts]
+music-constellation-backend = "app.main:main"
 
-[tool.hatch.build.targets.wheel]
-packages = ["app"]
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
 
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-select = ["E", "F", "I", "N", "W", "UP", "B", "C4", "SIM"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B017"]
 
 [tool.mypy]
 python_version = "3.11"
 strict = true
-warn_return_any = true
-warn_unused_ignores = true
-
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
-testpaths = ["tests"]
+mypy_path = "."
+packages = ["app"]
+plugins = ["pydantic.mypy"]

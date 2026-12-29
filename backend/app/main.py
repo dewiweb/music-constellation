@@ -1,86 +1,102 @@
-"""FastAPI application entry point"""
+"""Music Constellation local backend entry point."""
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
 
-from fastapi import FastAPI
+import uvicorn
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import RequestResponseEndpoint
 
-from app.api import api_router
-from app.core.config import settings
-from app.core.cache import cache_manager
-from app.core.port import cleanup_port_file, write_port_file
-from app.db import init_db, close_db
+from app.api.routes import albums, artists, genres, graph, library, search, tracks
+from app.config import API_PREFIX, APP_NAME, APP_VERSION, config
+from app.library.manager import LibraryManager
+from app.security import require_auth
+
+logger = logging.getLogger("music-constellation")
+logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+
+library_manager = LibraryManager(config)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Application lifespan events"""
-    # Startup
-    await init_db()
-    if settings.cache_enabled:
-        await cache_manager.connect(settings.redis_url)
-    
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    app.state.config = config
+    app.state.library_manager = library_manager
+    await library_manager.initialize()
+    if config.generated_auth_token:
+        logger.warning(
+            "No MUSIC_CONSTELLATION_AUTH_TOKEN was provided; using ephemeral token %s",
+            config.auth_token,
+        )
+    logger.info("Library state: %s", library_manager.status().state)
     yield
-    
-    # Shutdown
-    await close_db()
-    await cache_manager.disconnect()
-    cleanup_port_file()
 
 
-def create_app() -> FastAPI:
-    """Application factory"""
-    app = FastAPI(
-        title=settings.app_name,
-        version=settings.app_version,
-        description="Production-ready Music Library Visualization API",
-        docs_url="/api/docs" if settings.debug else None,
-        redoc_url="/api/redoc" if settings.debug else None,
-        openapi_url="/api/openapi.json" if settings.debug else None,
-        lifespan=lifespan,
+app = FastAPI(
+    title=f"{APP_NAME} API",
+    version=APP_VERSION,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(config.cors_origins),
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+    max_age=600,
+)
+
+
+@app.middleware("http")
+async def security_headers(
+    request: Request, call_next: RequestResponseEndpoint
+) -> Response:
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    if request.url.path.startswith(API_PREFIX):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {
+        "status": "ok",
+        "version": APP_VERSION,
+        "libraryState": library_manager.status().state,
+    }
+
+
+authenticated = [Depends(require_auth)]
+for router in (
+    library.router,
+    search.router,
+    genres.router,
+    artists.router,
+    albums.router,
+    tracks.router,
+    graph.router,
+):
+    app.include_router(router, prefix=API_PREFIX, dependencies=authenticated)
+
+
+def main() -> None:
+    uvicorn.run(
+        app,
+        host=config.host,
+        port=config.port,
+        log_level="info",
+        access_log=False,
     )
-    
-    # CORS middleware
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origins,
-        allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        allow_headers=["*"],
-    )
-    
-    # API routes
-    app.include_router(api_router, prefix=settings.api_prefix)
-    
-    # Health check
-    @app.get("/health")
-    async def health_check():
-        return {"status": "healthy", "version": settings.app_version}
-    
-    return app
-
-
-app = create_app()
 
 
 if __name__ == "__main__":
-    import sys
-    import uvicorn
-    from app.core.port import get_server_port
-    
-    # Check if running as PyInstaller bundle
-    is_bundled = getattr(sys, 'frozen', False)
-    
-    # Find available port and write to port file
-    port = get_server_port()
-    print(f"Starting server on port {port}")
-    
-    # Always use 1 worker in bundled mode to avoid port conflicts
-    uvicorn.run(
-        "app.main:app",
-        host=settings.host,
-        port=port,
-        reload=False if is_bundled else settings.debug,
-        workers=1,  # Single worker to avoid multiple port bindings
-    )
+    main()
