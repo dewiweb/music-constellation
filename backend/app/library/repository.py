@@ -187,15 +187,9 @@ class LibraryRepository:
         joins: list[str] = []
         params: list[Any] = []
         if artist_id:
-            where.append(
-                """
-                EXISTS(
-                    SELECT 1 FROM tracks t
-                    WHERE t.album_id=albums.id AND t.artist_id=?
-                ) OR albums.artist_id=?
-                """
-            )
-            params.extend([artist_id, artist_id])
+            joins.append("JOIN album_artists aa ON aa.album_id=albums.id")
+            where.append("aa.artist_id=?")
+            params.append(artist_id)
         if genre_id:
             joins.append("JOIN album_genres ag ON ag.album_id=albums.id")
             where.append("ag.genre_id=?")

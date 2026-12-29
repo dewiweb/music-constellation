@@ -128,6 +128,13 @@ def _schema() -> str:
         PRIMARY KEY (album_id, genre_id)
     );
 
+    CREATE TABLE album_artists (
+        album_id TEXT NOT NULL,
+        artist_id TEXT NOT NULL,
+        track_count INTEGER NOT NULL,
+        PRIMARY KEY (album_id, artist_id)
+    );
+
     CREATE TABLE genre_edges (
         genre_id TEXT NOT NULL,
         related_genre_id TEXT NOT NULL,
@@ -144,6 +151,7 @@ def _schema() -> str:
     CREATE INDEX idx_track_genres_genre ON track_genres(genre_id);
     CREATE INDEX idx_artist_genres_genre ON artist_genres(genre_id);
     CREATE INDEX idx_album_genres_genre ON album_genres(genre_id);
+    CREATE INDEX idx_album_artists_artist ON album_artists(artist_id);
     """
 
 
@@ -239,6 +247,7 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
             track_genre_pairs: set[tuple[str, str]] = set()
             artist_genre_counts: Counter[tuple[str, str]] = Counter()
             album_genre_counts: Counter[tuple[str, str]] = Counter()
+            album_artist_counts: Counter[tuple[str, str]] = Counter()
             standalone_tracks = 0
 
             item_rows = source.execute(
@@ -361,6 +370,9 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
                     artist_genre_counts[(track_artist_id, genre_id)] += 1
                     if album_id:
                         album_genre_counts[(album_id, genre_id)] += 1
+
+                if album_id:
+                    album_artist_counts[(album_id, track_artist_id)] += 1
 
                 title = clean_text(item["title"], "Untitled") or "Untitled"
                 track_rows.append(
@@ -489,6 +501,14 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
                 VALUES (?, ?, ?)
                 """,
                 [(a, g, count) for (a, g), count in sorted(album_genre_counts.items())],
+            )
+
+            target.executemany(
+                """
+                INSERT INTO album_artists(album_id, artist_id, track_count)
+                VALUES (?, ?, ?)
+                """,
+                [(a, ar, count) for (a, ar), count in sorted(album_artist_counts.items())],
             )
 
             # Precompute a sparse genre similarity graph. Artists with many tags are
