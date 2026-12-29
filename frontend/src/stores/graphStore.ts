@@ -34,7 +34,7 @@ const TYPE_RADIUS: Record<EntityType, number> = {
   genre: 10,
   artist: 7,
   album: 5.5,
-  track: 3.5,
+  track: 4.4,
 };
 
 const [nodes, setNodes] = createSignal<VisualNode[]>([]);
@@ -62,6 +62,8 @@ const nodeOwners = new Map<string, Set<string>>();
 const edgeOwners = new Map<string, Set<string>>();
 const nodeById = new Map<string, VisualNode>();
 const edgeById = new Map<string, VisualEdge>();
+let graphGeneration = 0;
+let expansionSequence = 0;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Erreur inconnue';
@@ -200,25 +202,33 @@ export function selectNode(node: VisualNode): void {
 }
 
 export async function loadBootstrap(limit = 80): Promise<void> {
+  const generation = ++graphGeneration;
+  expansionSequence += 1;
+  setLoadingExpansion(null);
   setGraphLoading(true);
   setGraphError(null);
   clearInternalGraph();
   try {
     const snapshot = await api.graph.bootstrap(limit);
+    if (generation !== graphGeneration) return;
     mergeSnapshot(snapshot, 'bootstrap');
     setResetCounter((value) => value + 1);
   } catch (error) {
-    setGraphError(errorMessage(error));
+    if (generation === graphGeneration) setGraphError(errorMessage(error));
   } finally {
-    setGraphLoading(false);
+    if (generation === graphGeneration) setGraphLoading(false);
   }
 }
 
-export async function expandEntity(ref: EntityRef, depth = 1, limit = 24): Promise<boolean> {
+export async function expandEntity(ref: EntityRef, limit?: number): Promise<boolean> {
+  const generation = graphGeneration;
+  const sequence = ++expansionSequence;
   setLoadingExpansion(ref.id);
   setGraphError(null);
   try {
-    const snapshot = await api.graph.neighborhood(ref.type, ref.id, depth, limit);
+    const expansionLimit = limit ?? (ref.type === 'album' ? 36 : ref.type === 'artist' ? 28 : 24);
+    const snapshot = await api.graph.neighborhood(ref.type, ref.id, expansionLimit);
+    if (generation !== graphGeneration) return false;
     mergeSnapshot(snapshot, 'expansion', ref.id);
     expandedSet.add(ref.id);
     setExpandedIds([...expandedSet]);
@@ -226,21 +236,28 @@ export async function expandEntity(ref: EntityRef, depth = 1, limit = 24): Promi
     publishGraph();
     return true;
   } catch (error) {
-    setGraphError(errorMessage(error));
+    if (generation === graphGeneration) setGraphError(errorMessage(error));
     return false;
   } finally {
-    setLoadingExpansion(null);
+    if (sequence === expansionSequence) setLoadingExpansion(null);
   }
 }
 
 export function collapseEntity(id: string): void {
+  const removedNodeIds = new Set<string>();
+  const removeNode = (nodeId: string): void => {
+    if (!nodeById.has(nodeId)) return;
+    nodeById.delete(nodeId);
+    nodeOwners.delete(nodeId);
+    removedNodeIds.add(nodeId);
+  };
+
   for (const [nodeId, owners] of nodeOwners) {
     owners.delete(id);
     if (owners.size === 0) {
       const node = nodeById.get(nodeId);
       if (node && !node.permanent && nodeId !== id) {
-        nodeById.delete(nodeId);
-        nodeOwners.delete(nodeId);
+        removeNode(nodeId);
       }
     }
   }
@@ -267,20 +284,25 @@ export function collapseEntity(id: string): void {
   }
   for (const node of [...nodeById.values()]) {
     if (!node.permanent && !connected.has(node.id) && node.id !== id) {
-      nodeById.delete(node.id);
-      nodeOwners.delete(node.id);
+      removeNode(node.id);
     }
   }
 
   expandedSet.delete(id);
+  const nestedExpandedIds = [...removedNodeIds].filter((nodeId) => expandedSet.has(nodeId));
+  for (const nodeId of nestedExpandedIds) {
+    collapseEntity(nodeId);
+  }
+
   setExpandedIds([...expandedSet]);
   const selected = selectedEntity();
   if (selected && !nodeById.has(selected.id)) setSelectedEntity(null);
   publishGraph();
 }
 
-export function resetExpansion(): void {
-  setResetCounter((value) => value + 1);
+
+export function focusGraphNode(id: string): void {
+  window.dispatchEvent(new CustomEvent<string>('mc-focus-graph-node', { detail: id }));
 }
 
 export function nodeByEntityId(id: string): VisualNode | undefined {

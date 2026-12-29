@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 import { formatCount } from '@/lib/format';
 import type { EntityType, SearchResults } from '@/lib/types';
 import { appStore, reindexLibrary, uploadLibrary } from '@/stores/appStore';
-import { expandEntity, graphStore, selectEntity } from '@/stores/graphStore';
+import { expandEntity, focusGraphNode, graphStore, selectEntity } from '@/stores/graphStore';
 
 interface SearchEntry {
   type: EntityType;
@@ -106,7 +106,7 @@ export function TopBar() {
     setOpen(false);
     setQuery('');
     setResults(null);
-    await expandEntity(ref);
+    if (await expandEntity(ref)) focusGraphNode(ref.id);
   }
 
   function searchKeydown(event: KeyboardEvent): void {
@@ -217,6 +217,9 @@ export function TopBar() {
           onChange={(event) => void handleUpload(event.currentTarget.files?.[0])}
         />
       </div>
+      <Show when={appStore.libraryError()}>
+        {(message) => <div class="topbar-error">{message()}</div>}
+      </Show>
       <Show when={graphStore.graphError()}>
         {(message) => <div class="topbar-error">{message()}</div>}
       </Show>

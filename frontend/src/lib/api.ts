@@ -29,7 +29,6 @@ interface WirePage<T> {
 
 interface WireLibraryStatus {
   state: LibraryState;
-  sourcePath: string | null;
   stats: {
     trackCount: number;
     artistCount: number;
@@ -64,8 +63,8 @@ interface WireArtist {
 interface WireAlbum {
   id: string;
   title: string;
-  artistId: string | null;
-  artistName: string | null;
+  artistId: string;
+  artistName: string;
   year: number | null;
   trackCount: number;
   compilation: boolean;
@@ -87,6 +86,7 @@ interface WireTrack {
   format: string | null;
   bitrate: number | null;
   genreNames?: string[];
+  lyricsAvailable?: boolean;
 }
 
 interface WireGraphNode {
@@ -136,8 +136,12 @@ async function resolveConnection(): Promise<Connection> {
   if (connectionPromise) return connectionPromise;
 
   connectionPromise = (async () => {
-    let baseUrl = import.meta.env.VITE_API_URL as string | undefined;
-    let token = import.meta.env.VITE_AUTH_TOKEN as string | undefined;
+    let baseUrl = import.meta.env.DEV
+      ? (import.meta.env.VITE_API_URL as string | undefined)
+      : undefined;
+    let token = import.meta.env.DEV
+      ? (import.meta.env.VITE_AUTH_TOKEN as string | undefined)
+      : undefined;
 
     if (isTauriRuntime()) {
       const info = await invoke<BackendConnectionInfo | null>('get_backend_config');
@@ -168,7 +172,7 @@ async function resolveConnection(): Promise<Connection> {
 }
 
 async function waitForBackend(candidate: Connection): Promise<void> {
-  const deadline = Date.now() + 12_000;
+  const deadline = Date.now() + 30_000;
   let lastError: unknown = null;
 
   while (Date.now() < deadline) {
@@ -187,10 +191,6 @@ async function waitForBackend(candidate: Connection): Promise<void> {
   throw new Error(
     `Le backend local ne répond pas (${lastError instanceof Error ? lastError.message : 'erreur inconnue'}).`,
   );
-}
-
-export async function backendBaseUrl(): Promise<string> {
-  return (await resolveConnection()).baseUrl;
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -297,6 +297,7 @@ function normalizeTrack(track: WireTrack): TrackSummary {
     durationSeconds: track.duration,
     genreNames: track.genreNames ?? [],
     mediaType: track.format,
+    lyricsAvailable: track.lyricsAvailable ?? false,
   };
 }
 
@@ -313,7 +314,6 @@ function normalizeLibraryStatus(status: WireLibraryStatus): LibraryStatus {
     genreCount: stats?.genreCount ?? 0,
     schemaVersion: status.schemaVersion ?? 0,
     fingerprint: status.fingerprint,
-    updatedAt: null,
     error: status.error,
   };
 }
@@ -388,8 +388,7 @@ export const api = {
   graph: {
     bootstrap: async (limit = 80) =>
       normalizeGraph(await request<WireGraphSnapshot>(`/graph/bootstrap${queryString({ limit })}`)),
-    neighborhood: async (entityType: EntityType, entityId: string, depth = 1, limit = 24) => {
-      void depth;
+    neighborhood: async (entityType: EntityType, entityId: string, limit = 24) => {
       return normalizeGraph(
         await request<WireGraphSnapshot>(
           `/graph/neighborhood/${entityType}/${encodeURIComponent(entityId)}${queryString({ limit: Math.max(10, limit) })}`,
@@ -436,5 +435,9 @@ export const api = {
     get: async (id: string) => normalizeTrack(await request<WireTrack>(`/tracks/${encodeURIComponent(id)}`)),
     streamUrl: (id: string) => mediaUrl(`/tracks/${encodeURIComponent(id)}/stream`),
     artworkUrl: (id: string) => mediaUrl(`/tracks/${encodeURIComponent(id)}/artwork`),
+    lyrics: async (id: string) => {
+      const response = await request<{ lyrics: string }>(`/tracks/${encodeURIComponent(id)}/lyrics`);
+      return response.lyrics;
+    },
   },
 };

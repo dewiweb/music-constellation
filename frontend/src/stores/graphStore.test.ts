@@ -102,4 +102,51 @@ describe('graphStore progressive ownership', () => {
     expect(graphStore.nodes().some((item) => item.id === 'a1')).toBe(false);
     expect(graphStore.nodes().some((item) => item.id === 'a2')).toBe(true);
   });
+
+  it('collapses nested expansions whose centers disappeared', async () => {
+    await loadBootstrap();
+    flush();
+    await expandEntity({ type: 'genre', id: 'g1', label: 'G1' });
+
+    mocks.neighborhood.mockResolvedValueOnce(
+      snapshot(
+        [node('a1', 'artist'), node('al1', 'album')],
+        [{ source: 'a1', target: 'al1', edgeType: 'artist-album' }],
+        'a1',
+      ),
+    );
+    await expandEntity({ type: 'artist', id: 'a1', label: 'A1' });
+    flush();
+    expect(graphStore.expandedIds()).toContain('a1');
+    expect(graphStore.nodes().some((item) => item.id === 'al1')).toBe(true);
+
+    collapseEntity('g1');
+    flush();
+
+    expect(graphStore.nodes().map((item) => item.id).sort()).toEqual(['g1', 'g2']);
+    expect(graphStore.expandedIds()).not.toContain('a1');
+    expect(graphStore.edges()).toHaveLength(1);
+  });
+
+  it('discards an expansion superseded by a graph reset', async () => {
+    let resolveNeighborhood: ((value: GraphSnapshot) => void) | undefined;
+    mocks.neighborhood.mockImplementationOnce(
+      () => new Promise<GraphSnapshot>((resolve) => { resolveNeighborhood = resolve; }),
+    );
+
+    const expansion = expandEntity({ type: 'genre', id: 'g1', label: 'G1' });
+    await loadBootstrap();
+    resolveNeighborhood?.(
+      snapshot(
+        [node('g1', 'genre'), node('stale-artist', 'artist')],
+        [{ source: 'g1', target: 'stale-artist' }],
+        'g1',
+      ),
+    );
+
+    expect(await expansion).toBe(false);
+    flush();
+    expect(graphStore.loadingExpansion()).toBeNull();
+    expect(graphStore.nodes().map((item) => item.id).sort()).toEqual(['g1', 'g2']);
+  });
 });

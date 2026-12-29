@@ -23,8 +23,8 @@ export interface AlbumSummary {
   id: string;
   entityType: 'album';
   title: string;
-  artistId: string | null;
-  artistName: string | null;
+  artistId: string;
+  artistName: string;
   year: number | null;
   trackCount: number;
   compilation: boolean;
@@ -47,6 +47,7 @@ export interface TrackSummary {
   durationSeconds: number | null;
   genreNames: string[];
   mediaType: string | null;
+  lyricsAvailable: boolean;
 }
 
 export interface Page<T> {
@@ -68,7 +69,6 @@ export interface LibraryStatus {
   genreCount: number;
   schemaVersion: number;
   fingerprint: string | null;
-  updatedAt: string | null;
   error: string | null;
 }
 
@@ -98,13 +98,6 @@ export interface SearchResults {
   artists: ArtistSummary[];
   albums: AlbumSummary[];
   tracks: TrackSummary[];
-}
-
-export interface UploadResult {
-  state: LibraryState;
-  fingerprint: string;
-  trackCount: number;
-  message: string;
 }
 
 export interface BackendConnectionInfo {

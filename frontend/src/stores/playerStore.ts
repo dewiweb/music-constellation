@@ -118,7 +118,10 @@ export async function addEntityToQueue(type: EntityType, id: string): Promise<bo
   setQueueError(null);
   try {
     const tracks = dedupeTracks(await fetchTracksForEntity(type, id));
-    if (tracks.length === 0) return false;
+    if (tracks.length === 0) {
+      setQueueError('Aucune piste lisible pour cette entité.');
+      return false;
+    }
     addTracksToQueue(tracks);
     return true;
   } catch (error) {
@@ -177,7 +180,7 @@ function stoppedAtEnd(): void {
   setIsPlaying(false);
   const tracks = queue();
   if (tracks.length > 0) {
-    setPositionSeconds(0);
+    requestSeek(0);
   }
 }
 

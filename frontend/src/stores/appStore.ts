@@ -12,9 +12,8 @@ const emptyStatus: LibraryStatus = {
   syntheticAlbumCount: 0,
   standaloneTrackCount: 0,
   genreCount: 0,
-  schemaVersion: 3,
+  schemaVersion: 0,
   fingerprint: null,
-  updatedAt: null,
   error: null,
 };
 
@@ -89,8 +88,10 @@ export async function uploadLibrary(file: File): Promise<boolean> {
     return true;
   } catch (error) {
     const message = errorMessage(error);
-    setLibraryError(message);
     await refreshLibraryStatus().catch(() => undefined);
+    // Refreshing a still-ready library clears stale library errors; restore the
+    // import failure afterwards so a rejected upload remains visible.
+    setLibraryError(message);
     return false;
   } finally {
     setLibraryBusy(false);

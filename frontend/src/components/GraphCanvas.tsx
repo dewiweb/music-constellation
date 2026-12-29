@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onSettled, Show } from 'solid-js';
-import { Application, Container, Graphics, Text } from 'pixi.js';
+import { Application, Container, Graphics, Text, Ticker } from 'pixi.js';
 import {
   forceCenter,
   forceCollide,
@@ -15,6 +15,7 @@ import { playerStore } from '@/stores/playerStore';
 import {
   collapseEntity,
   expandEntity,
+  focusGraphNode,
   graphStore,
   nodeByEntityId,
   selectNode,
@@ -38,6 +39,19 @@ interface DragState {
   lastY: number;
   moved: boolean;
   node?: VisualNode;
+}
+
+interface CameraPose {
+  scale: number;
+  x: number;
+  y: number;
+}
+
+interface CameraAnimation {
+  started: number;
+  duration: number;
+  from: CameraPose;
+  to: CameraPose;
 }
 
 function endpointNode(endpoint: string | number | VisualNode): VisualNode | undefined {
@@ -70,7 +84,66 @@ export function GraphCanvas() {
   let linkGraphics: Graphics | null = null;
   let nodeLayer: Container | null = null;
   let simulation: Simulation<VisualNode, VisualEdge> | null = null;
+  let pixiApp: Application | null = null;
+  let renderFrame: number | null = null;
   const nodeViews = new Map<string, Container>();
+  let cameraAnimation: CameraAnimation | null = null;
+  let focusTimer: number | null = null;
+  let simulationIdleTimer: number | null = null;
+  let pixiSystemIdleTimer: number | null = null;
+  let pixiSystemsLastWake = 0;
+  let pendingAutoFit = false;
+  let requestFitView: (() => void) | null = null;
+  let lastTopologyNodes: VisualNode[] | null = null;
+  let lastTopologyEdges: VisualEdge[] | null = null;
+
+  function scheduleSimulationIdle(delay = 2400): void {
+    if (simulationIdleTimer !== null) window.clearTimeout(simulationIdleTimer);
+    simulationIdleTimer = window.setTimeout(() => {
+      simulationIdleTimer = null;
+      const dragging = simulation?.nodes().some((node) => node.fx != null || node.fy != null) ?? false;
+      if (dragging) {
+        scheduleSimulationIdle(700);
+        return;
+      }
+      simulation?.stop();
+      queueRender();
+      if (pendingAutoFit) {
+        pendingAutoFit = false;
+        requestFitView?.();
+      }
+    }, delay);
+  }
+
+  function wakePixiSystems(): void {
+    if (!pixiApp) return;
+    pixiSystemsLastWake = performance.now();
+    if (!Ticker.system.started) Ticker.system.start();
+    if (pixiSystemIdleTimer !== null) return;
+
+    const suspendWhenIdle = () => {
+      pixiSystemIdleTimer = null;
+      const idleFor = performance.now() - pixiSystemsLastWake;
+      if (idleFor < 1100) {
+        pixiSystemIdleTimer = window.setTimeout(suspendWhenIdle, 1200 - idleFor);
+        return;
+      }
+      Ticker.system.stop();
+    };
+    pixiSystemIdleTimer = window.setTimeout(suspendWhenIdle, 1200);
+  }
+
+  function queueRender(): void {
+    if (!pixiApp || renderFrame !== null) return;
+    wakePixiSystems();
+    renderFrame = window.requestAnimationFrame(() => {
+      renderFrame = null;
+      if (!pixiApp) return;
+      drawFrame();
+      pixiApp.render();
+      if (cameraAnimation) queueRender();
+    });
+  }
 
   function syncScene(nodes: VisualNode[], edges: VisualEdge[], selectedId?: string, playingId?: string): void {
     if (!sceneReady || !nodeLayer) return;
@@ -128,7 +201,12 @@ export function GraphCanvas() {
       label.y = node.radius + 5;
     }
 
-    restartSimulation(nodes, edges);
+    if (nodes !== lastTopologyNodes || edges !== lastTopologyEdges) {
+      lastTopologyNodes = nodes;
+      lastTopologyEdges = edges;
+      restartSimulation(nodes, edges);
+    }
+    queueRender();
   }
 
   function restartSimulation(nodes: VisualNode[], edges: VisualEdge[]): void {
@@ -161,6 +239,8 @@ export function GraphCanvas() {
         )
         .alpha(0.78)
         .alphaDecay(0.028);
+      simulation.on('tick', queueRender);
+      scheduleSimulationIdle();
       return;
     }
 
@@ -168,10 +248,46 @@ export function GraphCanvas() {
     const link = simulation.force('link') as ReturnType<typeof forceLink<VisualNode, VisualEdge>> | null;
     link?.links(edges);
     simulation.alpha(Math.max(simulation.alpha(), 0.48)).restart();
+    scheduleSimulationIdle();
+    queueRender();
   }
 
-  function drawFrame(width: number, height: number): void {
+  function currentCameraPose(): CameraPose {
+    return {
+      scale: world?.scale.x ?? 0.62,
+      x: world?.position.x ?? 0,
+      y: world?.position.y ?? 0,
+    };
+  }
+
+  function animateCamera(to: CameraPose, duration = 520): void {
+    if (!world) return;
+    cameraAnimation = {
+      started: performance.now(),
+      duration,
+      from: currentCameraPose(),
+      to,
+    };
+    queueRender();
+  }
+
+  function updateCameraAnimation(): void {
+    if (!cameraAnimation || !world) return;
+    const progress = Math.min(1, (performance.now() - cameraAnimation.started) / cameraAnimation.duration);
+    const eased = 1 - (1 - progress) ** 3;
+    const { from, to } = cameraAnimation;
+    const scale = from.scale + (to.scale - from.scale) * eased;
+    world.scale.set(scale);
+    world.position.set(
+      from.x + (to.x - from.x) * eased,
+      from.y + (to.y - from.y) * eased,
+    );
+    if (progress >= 1) cameraAnimation = null;
+  }
+
+  function drawFrame(): void {
     if (!linkGraphics || !world) return;
+    updateCameraAnimation();
 
     linkGraphics.clear();
     const edges = graphStore.edges();
@@ -192,15 +308,22 @@ export function GraphCanvas() {
       view.position.set(node.x, node.y);
       const label = view.getChildByLabel('label') as Text | null;
       if (label) {
-        const prominent = node.entityType !== 'track' || node.radius > 6;
-        label.visible = prominent && (zoom > 0.52 || node.entityType === 'genre' || node.expanded);
-        label.alpha = Math.min(1, Math.max(0.45, zoom * 1.25));
+        const emphasized =
+          graphStore.selectedEntity()?.id === node.id || playerStore.currentTrack()?.id === node.id;
+        label.visible =
+          emphasized ||
+          node.expanded ||
+          (node.entityType === 'track'
+            ? false
+            : node.entityType === 'genre'
+              ? zoom > 0.78 || node.radius >= 18
+              : zoom > 0.72);
+        const screenScale = Math.min(1.55, Math.max(0.68, 0.88 / zoom));
+        label.scale.set(screenScale);
+        label.alpha = Math.min(1, Math.max(0.5, zoom * 1.25));
       }
     }
 
-    // Keep the simulation centered in view without touching node coordinates.
-    void width;
-    void height;
   }
 
   function screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
@@ -260,7 +383,13 @@ export function GraphCanvas() {
       resolution: Math.min(2, window.devicePixelRatio || 1),
       autoDensity: true,
       preference: 'webgl',
+      autoStart: false,
     });
+    pixiApp = app;
+    // Pixi registers its interaction/GC services on a shared always-on ticker. The graph
+    // uses DOM hit-testing and manual rendering instead, so that ticker is kept asleep
+    // except for short bursts around actual rendering work.
+    Ticker.system.stop();
 
     host.innerHTML = '';
     host.appendChild(app.canvas);
@@ -279,8 +408,9 @@ export function GraphCanvas() {
         (node) => node.x !== undefined && node.y !== undefined,
       );
       if (visibleNodes.length === 0) {
-        world.scale.set(0.78);
+        world.scale.set(0.62);
         world.position.set(host.clientWidth / 2, host.clientHeight / 2);
+        queueRender();
         return;
       }
       const padding = 86;
@@ -293,6 +423,19 @@ export function GraphCanvas() {
         maxX = Math.max(maxX, (node.x ?? 0) + node.radius + 24);
         minY = Math.min(minY, (node.y ?? 0) - node.radius - 24);
         maxY = Math.max(maxY, (node.y ?? 0) + node.radius + 34);
+      }
+
+      // Large libraries produce a few weakly connected outliers. When fitting the initial
+      // constellation, privilege the dense central percentile instead of letting those
+      // outliers make every label microscopic. Users can still pan/zoom to the periphery.
+      if (visibleNodes.length >= 20) {
+        const xs = visibleNodes.map((node) => node.x ?? 0).sort((left, right) => left - right);
+        const ys = visibleNodes.map((node) => node.y ?? 0).sort((left, right) => left - right);
+        const percentileIndex = (ratio: number) => Math.floor(ratio * (visibleNodes.length - 1));
+        minX = xs[percentileIndex(0.09)] - 58;
+        maxX = xs[percentileIndex(0.91)] + 58;
+        minY = ys[percentileIndex(0.09)] - 58;
+        maxY = ys[percentileIndex(0.91)] + 68;
       }
       const graphWidth = Math.max(80, maxX - minX);
       const graphHeight = Math.max(80, maxY - minY);
@@ -309,10 +452,13 @@ export function GraphCanvas() {
         host.clientWidth / 2 - centerX * zoom,
         host.clientHeight / 2 - centerY * zoom,
       );
+      queueRender();
     };
+    requestFitView = fitView;
     if (world) {
-      world.scale.set(0.78);
+      world.scale.set(0.62);
       world.position.set(host.clientWidth / 2, host.clientHeight / 2);
+      queueRender();
     }
 
     sceneReady = true;
@@ -328,6 +474,8 @@ export function GraphCanvas() {
 
     const pointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
+      cameraAnimation = null;
+      pendingAutoFit = false;
       const hit = findNodeAt(event.clientX, event.clientY);
       drag = {
         mode: hit ? 'node' : 'pan',
@@ -363,6 +511,7 @@ export function GraphCanvas() {
       if (drag.mode === 'pan' && world) {
         world.position.x += dx;
         world.position.y += dy;
+        queueRender();
       } else if (drag.node) {
         const point = screenToWorld(event.clientX, event.clientY);
         drag.node.fx = point.x;
@@ -396,6 +545,8 @@ export function GraphCanvas() {
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
       if (!world) return;
+      cameraAnimation = null;
+      pendingAutoFit = false;
       const rect = host.getBoundingClientRect();
       const pointerX = event.clientX - rect.left;
       const pointerY = event.clientY - rect.top;
@@ -407,6 +558,7 @@ export function GraphCanvas() {
       const nextZoom = Math.max(0.18, Math.min(4.5, world.scale.x * factor));
       world.scale.set(nextZoom);
       world.position.set(pointerX - before.x * nextZoom, pointerY - before.y * nextZoom);
+      queueRender();
     };
 
     const doubleClick = (event: MouseEvent) => {
@@ -414,12 +566,35 @@ export function GraphCanvas() {
       const node = findNodeAt(event.clientX, event.clientY);
       if (!node) return;
       const ref = { type: node.entityType, id: node.id, label: node.label };
-      if (node.expanded) collapseEntity(node.id);
-      else void expandEntity(ref);
+      if (node.expanded) {
+        collapseEntity(node.id);
+      } else {
+        void expandEntity(ref).then((expanded) => {
+          if (expanded) focusGraphNode(ref.id);
+        });
+      }
     };
 
     const leave = () => setHovered(null);
     const centerView = () => fitView();
+    const focusNode = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      if (focusTimer !== null) window.clearTimeout(focusTimer);
+      focusTimer = window.setTimeout(() => {
+        focusTimer = null;
+        const node = nodeByEntityId(id);
+        if (!node || node.x === undefined || node.y === undefined || !world) return;
+        const targetZoom = node.entityType === 'track' ? 1.5 : node.entityType === 'album' ? 1.05 : node.entityType === 'artist' ? 0.95 : 0.82;
+        animateCamera({
+          scale: targetZoom,
+          x: host.clientWidth / 2 - node.x * targetZoom,
+          y: host.clientHeight / 2 - node.y * targetZoom,
+        });
+      }, 280);
+    };
+
+    const resizeObserver = new ResizeObserver(() => queueRender());
+    resizeObserver.observe(host);
 
     app.canvas.addEventListener('pointerdown', pointerDown);
     app.canvas.addEventListener('pointermove', pointerMove);
@@ -429,12 +604,26 @@ export function GraphCanvas() {
     app.canvas.addEventListener('dblclick', doubleClick);
     app.canvas.addEventListener('pointerleave', leave);
     window.addEventListener('mc-center-graph', centerView);
-
-    const ticker = () => drawFrame(host.clientWidth, host.clientHeight);
-    app.ticker.add(ticker);
+    window.addEventListener('mc-focus-graph-node', focusNode);
 
     return () => {
       sceneReady = false;
+      resizeObserver.disconnect();
+      if (simulationIdleTimer !== null) {
+        window.clearTimeout(simulationIdleTimer);
+        simulationIdleTimer = null;
+      }
+      if (pixiSystemIdleTimer !== null) {
+        window.clearTimeout(pixiSystemIdleTimer);
+        pixiSystemIdleTimer = null;
+      }
+      Ticker.system.stop();
+      requestFitView = null;
+      if (renderFrame !== null) {
+        window.cancelAnimationFrame(renderFrame);
+        renderFrame = null;
+      }
+      pixiApp = null;
       app.canvas.removeEventListener('pointerdown', pointerDown);
       app.canvas.removeEventListener('pointermove', pointerMove);
       app.canvas.removeEventListener('pointerup', pointerUp);
@@ -443,6 +632,8 @@ export function GraphCanvas() {
       app.canvas.removeEventListener('dblclick', doubleClick);
       app.canvas.removeEventListener('pointerleave', leave);
       window.removeEventListener('mc-center-graph', centerView);
+      window.removeEventListener('mc-focus-graph-node', focusNode);
+      if (focusTimer !== null) window.clearTimeout(focusTimer);
       simulation?.stop();
       simulation = null;
       nodeViews.clear();
@@ -452,6 +643,13 @@ export function GraphCanvas() {
       app.destroy({ removeView: true }, { children: true });
     };
   }
+
+  createEffect(
+    () => graphStore.resetCounter(),
+    (reset) => {
+      if (reset > 0) pendingAutoFit = true;
+    },
+  );
 
   createEffect(
     () => ({

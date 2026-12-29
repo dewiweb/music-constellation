@@ -1,3 +1,4 @@
+import 'pixi.js/unsafe-eval';
 import { render } from '@solidjs/web';
 import { App } from './App';
 import './styles/app.css';

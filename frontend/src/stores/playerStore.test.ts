@@ -25,6 +25,7 @@ function track(id: string, title = id): TrackSummary {
     durationSeconds: 120,
     genreNames: [],
     mediaType: 'MP3',
+    lyricsAvailable: false,
   };
 }
 

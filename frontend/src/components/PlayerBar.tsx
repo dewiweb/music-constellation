@@ -1,12 +1,12 @@
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 
 import { api } from '@/lib/api';
+import { LyricsPanel } from '@/components/LyricsPanel';
 import { formatDuration } from '@/lib/format';
 import {
   clearQueue,
   cycleRepeat,
   nextTrack,
-  pausePlayback,
   playQueueIndex,
   playerStore,
   previousTrack,
@@ -22,10 +22,24 @@ import {
 
 export function PlayerBar() {
   let audio!: HTMLAudioElement;
-  const [artworkUrl, setArtworkUrl] = createSignal<string | null>(null);
   const [queueOpen, setQueueOpen] = createSignal(false);
+  const [lyricsOpen, setLyricsOpen] = createSignal(false);
   let streamSequence = 0;
-  let artworkSequence = 0;
+
+  const artworkUrl = createMemo<string | null>(
+    async () => {
+      const albumId = playerStore.currentTrack()?.albumId;
+      if (!albumId) return null;
+      try {
+        const album = await api.albums.get(albumId);
+        if (!album.artworkAvailable) return null;
+        return await api.albums.artworkUrl(albumId);
+      } catch {
+        return null;
+      }
+    },
+    { loadingValue: null },
+  );
 
   async function loadStream(trackId: string, sequence: number): Promise<void> {
     try {
@@ -46,8 +60,6 @@ export function PlayerBar() {
     (track) => {
       const sequence = ++streamSequence;
       reportPlaybackError(null);
-      artworkSequence += 1;
-      setArtworkUrl(null);
       if (!audio) return;
       if (!track) {
         audio.pause();
@@ -56,24 +68,6 @@ export function PlayerBar() {
         return;
       }
       void loadStream(track.id, sequence);
-    },
-  );
-
-  createEffect(
-    () => playerStore.currentTrack()?.albumId,
-    (albumId) => {
-      if (!albumId) return;
-      const sequence = ++artworkSequence;
-      void (async () => {
-        try {
-          const album = await api.albums.get(albumId);
-          if (!album.artworkAvailable) return;
-          const url = await api.albums.artworkUrl(albumId);
-          if (sequence === artworkSequence) setArtworkUrl(url);
-        } catch {
-          // Cover art is optional.
-        }
-      })();
     },
   );
 
@@ -132,6 +126,60 @@ export function PlayerBar() {
     return mode === 'none' ? 'Répétition désactivée' : mode === 'all' ? 'Répéter la file' : 'Répéter la piste';
   };
 
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.setActionHandler('play', () => {
+      if (!playerStore.isPlaying()) togglePlayback();
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      if (playerStore.isPlaying()) togglePlayback();
+    });
+    navigator.mediaSession.setActionHandler('previoustrack', previousTrack);
+    navigator.mediaSession.setActionHandler('nexttrack', () => nextTrack(false));
+    navigator.mediaSession.setActionHandler('seekto', (details) => {
+      if (typeof details.seekTime === 'number') requestSeek(details.seekTime);
+    });
+    navigator.mediaSession.setActionHandler('seekbackward', () => {
+      requestSeek(Math.max(0, playerStore.positionSeconds() - 10));
+    });
+    navigator.mediaSession.setActionHandler('seekforward', () => {
+      requestSeek(Math.min(playerStore.durationSeconds(), playerStore.positionSeconds() + 10));
+    });
+  }
+
+  createEffect(
+    () => [playerStore.currentTrack(), artworkUrl()] as const,
+    ([track, artwork]) => {
+      if (!('mediaSession' in navigator)) return;
+      navigator.mediaSession.metadata = track
+        ? new MediaMetadata({
+            title: track.title,
+            artist: track.artistName,
+            album: track.albumTitle ?? '',
+            artwork: artwork ? [{ src: artwork, sizes: '512x512' }] : [],
+          })
+        : null;
+    },
+  );
+
+  createEffect(
+    () => [playerStore.isPlaying(), playerStore.positionSeconds(), playerStore.durationSeconds()] as const,
+    ([playing, position, duration]) => {
+      if (!('mediaSession' in navigator)) return;
+      navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+      if (Number.isFinite(duration) && duration > 0) {
+        try {
+          navigator.mediaSession.setPositionState({
+            duration,
+            playbackRate: 1,
+            position: Math.max(0, Math.min(position, duration)),
+          });
+        } catch {
+          // Some WebKit versions expose MediaSession without position-state support.
+        }
+      }
+    },
+  );
+
   return (
     <footer class="player-shell">
       <audio
@@ -141,8 +189,9 @@ export function PlayerBar() {
         onLoadedMetadata={(event) => setPlaybackDuration(event.currentTarget.duration)}
         onDurationChange={(event) => setPlaybackDuration(event.currentTarget.duration)}
         onEnded={() => nextTrack(true)}
-        onPause={() => pausePlayback()}
-        onError={() => reportPlaybackError('Le fichier audio est illisible ou introuvable.')}
+        onError={() => {
+          if (playerStore.currentTrack()) reportPlaybackError('Le fichier audio est illisible ou introuvable.');
+        }}
       />
 
       <div class="now-playing">
@@ -232,12 +281,31 @@ export function PlayerBar() {
         />
         <button
           type="button"
+          class={lyricsOpen() ? 'ghost-button active' : 'ghost-button'}
+          disabled={!playerStore.currentTrack()?.lyricsAvailable}
+          title={playerStore.currentTrack()?.lyricsAvailable ? undefined : 'Aucune parole disponible'}
+          onClick={() => {
+            setLyricsOpen(!lyricsOpen());
+            setQueueOpen(false);
+          }}
+        >
+          Paroles
+        </button>
+        <button
+          type="button"
           class={queueOpen() ? 'ghost-button active' : 'ghost-button'}
-          onClick={() => setQueueOpen(!queueOpen())}
+          onClick={() => {
+            setQueueOpen(!queueOpen());
+            setLyricsOpen(false);
+          }}
         >
           File ({playerStore.queue().length})
         </button>
       </div>
+
+      <Show when={lyricsOpen()}>
+        <LyricsPanel onClose={() => setLyricsOpen(false)} />
+      </Show>
 
       <Show when={queueOpen()}>
         <div class="queue-panel">

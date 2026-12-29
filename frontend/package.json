@@ -16,7 +16,6 @@
   "dependencies": {
     "@solidjs/web": "^2.0.6",
     "d3-force": "^3.0.1",
-    "d3-quadtree": "^3.0.2",
     "pixi.js": "^8.24.0",
     "solid-js": "^2.0.6"
   },
@@ -26,7 +25,6 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/cli": "^2.13.1",
     "@types/d3-force": "^3.0.9",
-    "@types/d3-quadtree": "^3.0.6",
     "eslint": "^10.17.0",
     "jsdom": "^31.3.0",
     "typescript": "^5.9.3",
