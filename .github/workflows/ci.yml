@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: [main, rewrite/v3-desktop]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend tests and static checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.1"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install locked dependencies
+        working-directory: backend
+        run: uv sync --frozen --extra dev
+      - name: Run tests
+        working-directory: backend
+        run: uv run pytest
+      - name: Ruff
+        working-directory: backend
+        run: uv run ruff check .
+      - name: mypy strict
+        working-directory: backend
+        run: uv run mypy app
+
+  backend-package:
+    name: Frozen backend smoke test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.1"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bundle backend sidecar
+        run: ./scripts/bundle-backend.sh
+      - name: Start and probe frozen backend
+        run: |
+          mkdir -p /tmp/mc-ci-data
+          MUSIC_CONSTELLATION_DATA_DIR=/tmp/mc-ci-data \
+          MUSIC_CONSTELLATION_PORT=8031 \
+          MUSIC_CONSTELLATION_AUTH_TOKEN=ci-token \
+          frontend/src-tauri/binaries/music-constellation-backend-x86_64-unknown-linux-gnu \
+            >/tmp/mc-ci-backend.log 2>&1 &
+          PID=$!
+          trap 'kill $PID 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8031/health >/tmp/mc-health.json; then
+              cat /tmp/mc-health.json
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/mc-ci-backend.log
+          exit 1
+
+  frontend:
+    name: Frontend tests and production build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.1"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Unit tests
+        working-directory: frontend
+        run: npm test -- --run
+      - name: Production build
+        working-directory: frontend
+        run: npm run build
+      - name: Verify development credentials are not bundled
+        run: |
+          if grep -R "dev-token" frontend/dist/assets/*.js; then
+            echo "development token leaked into production bundle" >&2
+            exit 1
+          fi
+
+  rust:
+    name: Tauri cargo check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.1"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install Linux WebKit dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl file libayatana-appindicator3-dev libglib2.0-dev \
+            libgtk-3-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libsoup-3.0-dev \
+            libssl-dev libwebkit2gtk-4.1-dev libxdo-dev patchelf pkgconf
+      - name: Install Rust
+        run: rustup toolchain install 1.101.0 --profile minimal
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Check Rust crate
+        working-directory: frontend/src-tauri
+        run: cargo +1.101.0 check

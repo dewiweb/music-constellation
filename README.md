@@ -1,191 +1,146 @@
 # Music Constellation
 
-**Visualize your beets music library as an interactive constellation.**
+**Explorez votre bibliothèque beets comme une constellation interactive.**
 
-![Version](https://img.shields.io/badge/version-2.1.0-blue)
+![Version](https://img.shields.io/badge/version-3.0.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![Platform](https://img.shields.io/badge/platform-Linux-orange)
+![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-orange)
 
-## ✨ Features
+Music Constellation est une application desktop locale pour Linux. Elle importe une base
+beets (`library.db`), construit un index normalisé respectant les albums canoniques et les
+compilations, puis propose une exploration progressive des genres, artistes, albums et pistes.
 
-- **Interactive visualization** of genres, artists and albums as a force-directed graph
-- **Built-in audio player** with queue, shuffle, repeat and synchronized lyrics (LRC)
-- **Global search** across your entire library
-- **Standalone AppImage** - no installation required
-- **Beets import** - upload your `library.db` and explore
+## Fonctionnalités
 
-## 🚀 Quick Start
+- **Exploration progressive** : constellation de genres puis révélation des voisinages à la demande
+- **Modèle beets fidèle** : albums canoniques, albums synthétiques, compilations et artistes multiples
+- **Recherche globale** sur genres, artistes, albums et pistes, insensible aux accents et à la plupart des variantes de ponctuation
+- **Inspecteur détaillé** avec pochette, métadonnées, albums et pistes
+- **Lecture audio locale** avec file, lecture aléatoire, répétition, recherche dans la piste et plages HTTP
+- **Paroles synchronisées** au format LRC, avec défilement automatique et clic pour naviguer
+- **Interface française** construite avec SolidJS, PixiJS et d3-force
+- **Backend local sécurisé** : loopback uniquement, jeton aléatoire par session, SQLite en lecture seule
+- **Import non destructeur** : validation beets, écriture atomique, sauvegarde et restauration en cas d'échec
+- **AppImage autonome** avec backend FastAPI embarqué et dépendances multimédias WebKit/GStreamer
 
-### Download the AppImage
+## Utilisation
 
-1. Download `Music Constellation_2.1.0_amd64.AppImage` from [Releases](../../releases)
-2. Make it executable: `chmod +x Music\ Constellation_2.1.0_amd64.AppImage`
-3. Run: `./Music\ Constellation_2.1.0_amd64.AppImage`
-4. Upload your beets database (`library.db`) via the sidebar button
+1. Téléchargez l'AppImage depuis les Releases.
+2. Rendez-la exécutable puis lancez-la :
 
-### Requirements
+   ```bash
+   chmod +x "Music Constellation_3.0.0_amd64.AppImage"
+   ./"Music Constellation_3.0.0_amd64.AppImage"
+   ```
 
-- Linux x86_64
-- A beets database (`library.db`)
-- Audio files accessible at the paths stored in the beets database
+3. Cliquez sur **Importer beets** et sélectionnez votre `library.db`.
+4. Les fichiers audio doivent rester accessibles aux chemins enregistrés dans la base beets.
 
-### Development
+Les données importées sont stockées dans :
+
+```text
+~/.local/share/music-constellation/
+```
+
+## Développement
+
+Prérequis :
+
+- Python 3.12 et [`uv`](https://docs.astral.sh/uv/)
+- Node.js 24 et npm
+- Rust 1.101 pour la compilation Tauri
+- les paquets système GTK/WebKit listés dans `docker/Dockerfile.appimage`
+
+### Backend
 
 ```bash
-# Clone
-git clone https://github.com/your-username/music_constellation.git
-cd music_constellation
-
-# Frontend
-cd frontend && npm install
-
-# Backend
-cd ../backend && pip install -e ".[dev]"
-
-# Lancer en mode dev (Tauri)
-cd ../frontend && npm run tauri:dev
-```
-
-## 📁 Project Structure
-
-```
-music_constellation/
-├── backend/                 # FastAPI backend
-│   ├── app/
-│   │   ├── api/            # API routes
-│   │   ├── core/           # Config, cache
-│   │   ├── services/       # Business logic
-│   │   └── main.py         # Application entry
-│   └── pyproject.toml
-│
-├── frontend/               # Solid.js + Tauri frontend
-│   ├── src/
-│   │   ├── components/     # UI components (PixiJS visualization)
-│   │   ├── lib/            # Types, API client
-│   │   └── stores/         # State management
-│   ├── src-tauri/          # Tauri desktop app config
-│   │   ├── binaries/       # Bundled backend executable
-│   │   └── tauri.conf.json # Tauri configuration
-│   └── package.json
-│
-├── CHANGELOG.md            # Version history
-├── APPIMAGE_PACKAGING.md   # Build documentation
-└── README.md
-```
-
-## 🎨 UI Features
-
-### Visualization
-- **Interactive force-directed graph** with pan, zoom, and node expansion
-- **Node types**: Genres (green), Artists (blue), Albums (purple), Tracks (orange)
-- **Dynamic node sizing** based on content count (artists, albums, tracks)
-- **Hover tooltips** showing node details and genre associations
-- **Search highlighting** with yellow glow on matching nodes
-- **Now playing path** visualization with cyan highlight and dimmed background
-
-### Audio Player
-- **Full playback controls**: Play, Pause, Next, Previous, Shuffle, Repeat
-- **Volume control** with mute toggle
-- **Progress bar** with seek support
-- **Queue management** panel with clear option
-- **Album artwork** display (from beets library)
-- **Synchronized lyrics** (LRC format) with auto-scroll and click-to-seek
-- **MediaSession API** integration (system media keys, MPRIS bridge on Linux)
-- **"Show in graph"** button to highlight current track's ancestry (auto-expands hierarchy)
-
-### Context Menu (Right-click)
-- **Écouter**: Replace queue and start playback
-- **Ajouter à la file**: Add to existing queue
-- **Déployer**: Expand node to show children
-
-### Sidebar
-- **Global search** across genres, artists, albums, tracks with clear button
-- **Database stats** display
-- **Upload beets DB** functionality
-- **Legend** for node types
-- **Keyboard shortcuts** reference
-- **Search results** click to focus on node in visualization
-
-## 📦 Build AppImage
-
-The AppImage includes everything needed:
-- Frontend (SolidJS + PixiJS)
-- Backend (Python/FastAPI bundled with PyInstaller)
-- GStreamer audio plugins (for WebKitGTK audio playback)
-
-**No installation required** - just download and run!
-
-### AppImage Size
-- **~189 MB** (with GStreamer audio support)
-- **~77 MB** (without audio - not recommended)
-
-### Prerequisites for Building
-
-```bash
-# Install Tauri system dependencies
-sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
-  libssl-dev libayatana-appindicator3-dev librsvg2-dev
-
-# Install Rust (if not already installed)
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# Install PyInstaller for backend bundling
-pip install pyinstaller
-```
-
-### Build AppImage
-
-```bash
-# 1. Bundle the Python backend (creates standalone executable)
 cd backend
-source ../.venv/bin/activate
-pyinstaller --onefile --name music-constellation-backend app/main.py
-cp dist/music-constellation-backend ../frontend/src-tauri/binaries/music-constellation-backend-x86_64-unknown-linux-gnu
-
-# 2. Build the AppImage
-cd ../frontend
-npm run tauri:build
+uv sync --frozen --extra dev
+MUSIC_CONSTELLATION_PORT=8010 \
+MUSIC_CONSTELLATION_AUTH_TOKEN=dev-token \
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8010
 ```
 
-The AppImage will be generated in:
+Tests et vérifications :
+
+```bash
+cd backend
+uv run pytest
+uv run ruff check .
+uv run mypy app
 ```
-frontend/src-tauri/target/release/bundle/appimage/Music Constellation_2.1.0_amd64.AppImage
+
+### Frontend navigateur
+
+Créez `frontend/.env.local` à partir de `frontend/.env.example`, avec les mêmes valeurs que
+le backend de développement, puis :
+
+```bash
+cd frontend
+npm ci
+npm run dev
 ```
 
-### User Data Location
+Vérifications :
 
-The AppImage stores user data in:
-- **Database uploads**: `~/.local/share/music-constellation/`
-- **WebKit cache**: `~/.cache/music-constellation/`
+```bash
+npm run lint
+npm run typecheck
+npm test -- --run
+npm run build
+```
 
-### Development Mode (Tauri)
+### Application Tauri en développement
 
 ```bash
 cd frontend
 npm run tauri:dev
 ```
 
-### Project Structure (Tauri)
+En mode Tauri, le frontend n'utilise pas les identifiants `.env.local` : Rust démarre le backend
+avec un jeton aléatoire et le transmet à la webview par IPC.
 
+## Construction de l'AppImage
+
+La chaîne de build est versionnée et conteneurisée :
+
+```bash
+./scripts/build-appimage.sh
 ```
+
+Le script :
+
+1. construit l'image Docker définie dans `docker/Dockerfile.appimage` ;
+2. exporte les dépendances Python depuis `backend/uv.lock` ;
+3. produit le sidecar PyInstaller avec `scripts/bundle-backend.sh` ;
+4. installe le frontend depuis `package-lock.json` ;
+5. compile Tauri et emballe l'AppImage.
+
+Les artefacts sont écrits dans :
+
+```text
+frontend/src-tauri/target/release/bundle/appimage/
+```
+
+## Architecture
+
+```text
+backend/
+  app/
+    api/             routes FastAPI v3 et streaming média
+    library/         validation beets, index normalisé, gestionnaire atomique
+    config.py        configuration locale sécurisée
+    security.py      jeton de session loopback
 frontend/
-├── src-tauri/
-│   ├── Cargo.toml          # Rust dependencies
-│   ├── tauri.conf.json     # Tauri configuration
-│   ├── src/lib.rs          # Rust app entry point
-│   ├── binaries/           # Bundled backend executable
-│   └── icons/              # App icons
-scripts/
-└── bundle-backend.sh       # Backend bundling script
+  src/
+    components/      graphique PixiJS, inspecteur, recherche, lecteur
+    stores/          état bibliothèque/graphe/lecture
+    lib/             client API typé et normalisation camelCase
+  src-tauri/         shell Rust, lancement du backend, permissions, CSP
+docker/              toolchain reproductible AppImage
+scripts/             build backend et AppImage
 ```
 
-## �️ Technologies
+## Licence
 
-- **Frontend**: Solid.js, PixiJS, TailwindCSS, TypeScript
-- **Backend**: FastAPI, SQLAlchemy, Pydantic
-- **Desktop**: Tauri (Rust), PyInstaller
-- **Audio**: GStreamer (via WebKitGTK)
-
-## 📝 License
-
-MIT License - see LICENSE file for details.
+MIT — voir [LICENSE](LICENSE).

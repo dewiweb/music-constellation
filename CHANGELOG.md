@@ -4,15 +4,33 @@ All notable changes to Music Constellation will be documented in this file.
 
 ## [Unreleased]
 
+### Changed — v3 desktop rewrite
+- Rewrote the backend around a validated, normalized beets index with stable opaque IDs
+- Correctly model canonical beets albums, synthetic albums, standalone tracks and compilation participants
+- Replaced the overwhelming global graph with progressive neighborhood exploration
+- Made Pixi rendering demand-driven and corrected expansion/collapse ownership for shared nodes
+- Rebuilt the interface with Solid 2, Vite 8, PixiJS 8 and a French-first desktop layout
+- Modernized the player queue semantics, repeat behavior, seeking, artwork and stream authentication
+- Added synchronized LRC lyrics with active-line scrolling and click-to-seek
+- Added accent- and punctuation-insensitive search, including compact artist queries and cross-field track search
+- Versioned the reproducible Docker/Tauri/AppImage build chain and added CI workflows
+- Stopped versioning the generated PyInstaller sidecar; it is now rebuilt reproducibly
+
 ### Fixed
 - Linux AppImage crash on newer Mesa/GLib systems (`EGL_BAD_PARAMETER` and GVFS symbol errors) by rebuilding with the fixed Tauri 2.13 bundler
 - Backend sidecar lifecycle: the desktop app now stops the whole backend process tree on exit instead of leaving orphaned servers on port 8001
-- Frontend/backend port coordination, including backend startup waiting in the webview
-- Previously uploaded beets databases are now reloaded automatically from `~/.local/share/music-constellation/library.db` when no local `./data/library.db` exists
-- Restored the missing frontend API client/type sources and removed the generated `.backend_port` artifact from version control
+- Previously uploaded beets databases are reloaded automatically from the XDG data directory
+- Uploads are atomic and non-destructive, with validation, backup and rollback
+- Artist album lookup for compilations is indexed explicitly instead of using a slow correlated query
+- Repeat-disabled playback now stops at the end of the queue instead of looping
 
 ### Security
-- Removed unused broad shell permissions and the unused shell `open` plugin configuration from the desktop webview
+- Backend is loopback-only and requires a random per-session bearer token
+- Removed wildcard CORS and broad shell permissions
+- Added a restrictive production CSP; development-only exceptions are isolated in `devCsp`
+- SQLite access is read-only and file paths are not exposed in API schemas
+- Media file streaming is restricted to known audio/artwork extensions
+- Development backend credentials are not baked into production frontend builds
 
 ## [2.1.0] - 2026-01-04
 

@@ -1,0 +1,31 @@
+name: Build AppImage
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    name: Reproducible Linux AppImage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AppImage in the versioned Docker toolchain
+        run: ./scripts/build-appimage.sh
+      - name: Collect artifacts and checksums
+        run: |
+          mkdir -p dist-release
+          cp frontend/src-tauri/target/release/bundle/appimage/*.AppImage dist-release/
+          (cd dist-release && sha256sum *.AppImage > SHA256SUMS.txt)
+          ls -lh dist-release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-constellation-appimage
+          path: dist-release/*
+          retention-days: 30
