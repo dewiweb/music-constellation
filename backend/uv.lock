@@ -442,7 +442,7 @@ wheels = [
 
 [[package]]
 name = "music-constellation-api"
-version = "3.1.0"
+version = "3.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

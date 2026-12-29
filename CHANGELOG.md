@@ -4,6 +4,11 @@ All notable changes to Music Constellation will be documented in this file.
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-29
+
+### Added
+- Global graph density preset that exhaustively loads every genre, uses a wider bounded edge budget and fits the complete genre constellation instead of cropping peripheral nodes
+
 ## [3.1.0] - 2026-12-29
 
 ### Added
