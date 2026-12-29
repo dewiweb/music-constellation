@@ -160,7 +160,21 @@ class LibraryRepository:
 
     def get_artist(self, artist_id: str) -> dict[str, Any] | None:
         row = self._row("SELECT * FROM artists WHERE id=?", (artist_id,))
-        return self._artist(row) if row else None
+        if row is None:
+            return None
+        artist = self._artist(row)
+        genre_rows = self._rows(
+            """
+            SELECT g.name FROM artist_genres ag
+            JOIN genres g ON g.id=ag.genre_id
+            WHERE ag.artist_id=?
+            ORDER BY ag.track_count DESC, g.name COLLATE NOCASE
+            LIMIT 8
+            """,
+            (artist_id,),
+        )
+        artist["genres"] = [str(genre["name"]) for genre in genre_rows]
+        return artist
 
     def list_albums(
         self,
@@ -358,6 +372,7 @@ class LibraryRepository:
             "label": album["title"],
             "track_count": album["track_count"],
             "year": album["year"],
+            "artist_name": album["artist_name"],
         }
 
     @staticmethod
@@ -369,6 +384,9 @@ class LibraryRepository:
             "label": track["title"],
             "track_count": None,
             "year": track["year"],
+            "artist_name": track["artist_name"],
+            "album_title": track["album_title"],
+            "duration": track["duration"],
         }
 
     def graph_bootstrap(self, limit: int = 80, max_edges: int = 240) -> dict[str, Any]:
@@ -548,6 +566,12 @@ class LibraryRepository:
             """,
             (track_id,),
         )
+        if row is None or row["artpath"] is None:
+            return None
+        return bytes(row["artpath"])
+
+    def album_artwork_file_path(self, album_id: str) -> bytes | None:
+        row = self._row("SELECT artpath FROM albums WHERE id=?", (album_id,))
         if row is None or row["artpath"] is None:
             return None
         return bytes(row["artpath"])

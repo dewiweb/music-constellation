@@ -1,7 +1,9 @@
 """Album browsing endpoints."""
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 
 from app.api.deps import get_repository
+from app.api.media import ensure_allowed_media, stream_bytes
 from app.api.pagination import make_page
 from app.library.repository import LibraryRepository
 from app.schemas import AlbumSummary, Page, TrackSummary
@@ -32,6 +34,19 @@ def get_album(
     if album is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Album not found")
     return AlbumSummary(**album)
+
+
+@router.get("/{album_id}/artwork")
+def album_artwork(
+    album_id: str,
+    request: Request,
+    repository: LibraryRepository = Depends(get_repository),
+) -> StreamingResponse:
+    artwork = repository.album_artwork_file_path(album_id)
+    if artwork is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Artwork not found")
+    ensure_allowed_media(artwork, "artwork")
+    return stream_bytes(artwork, request, "image/jpeg")
 
 
 @router.get("/{album_id}/tracks", response_model=Page[TrackSummary])

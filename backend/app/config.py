@@ -9,7 +9,7 @@ from pathlib import Path
 APP_NAME = "Music Constellation"
 APP_VERSION = "3.0.0"
 API_PREFIX = "/api/v3"
-INDEX_SCHEMA_VERSION = 3
+INDEX_SCHEMA_VERSION = 4
 DEFAULT_PORT = 8001
 MAX_PORT_ATTEMPTS = 100
 DEFAULT_MAX_UPLOAD_BYTES = 500 * 1024 * 1024
@@ -68,6 +68,8 @@ class BackendConfig:
         "https://tauri.localhost",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
     )
 
     @classmethod

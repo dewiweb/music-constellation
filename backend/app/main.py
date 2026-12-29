@@ -28,8 +28,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await library_manager.initialize()
     if config.generated_auth_token:
         logger.warning(
-            "No MUSIC_CONSTELLATION_AUTH_TOKEN was provided; using ephemeral token %s",
-            config.auth_token,
+            "No MUSIC_CONSTELLATION_AUTH_TOKEN was provided; API clients cannot use "
+            "the ephemeral token unless it is injected by the desktop shell"
         )
     logger.info("Library state: %s", library_manager.status().state)
     yield

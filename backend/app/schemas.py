@@ -62,6 +62,7 @@ class ArtistSummary(CamelModel):
     name: str
     track_count: int
     album_count: int
+    genres: list[str] = Field(default_factory=list)
 
 
 class AlbumSummary(CamelModel):
@@ -117,6 +118,9 @@ class GraphNode(CamelModel):
     artist_count: int | None = None
     album_count: int | None = None
     year: int | None = None
+    artist_name: str | None = None
+    album_title: str | None = None
+    duration: float | None = None
 
 
 class GraphEdge(CamelModel):

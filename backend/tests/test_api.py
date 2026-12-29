@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.routes import library, search, tracks
+from app.api.routes import albums, library, search, tracks
 from app.config import API_PREFIX, BackendConfig
 from app.library.manager import LibraryManager
 from app.security import require_auth
@@ -16,7 +16,7 @@ def make_client(manager: LibraryManager) -> TestClient:
     app = FastAPI()
     app.state.config = manager.config
     app.state.library_manager = manager
-    for router in (library.router, search.router, tracks.router):
+    for router in (albums.router, library.router, search.router, tracks.router):
         app.include_router(router, prefix=API_PREFIX, dependencies=[Depends(require_auth)])
     return TestClient(app)
 
@@ -85,6 +85,15 @@ def test_stream_supports_ranges_with_media_token(
     assert result.status_code == 200, result.text
     track_id = result.json()["tracks"][0]["id"]
 
+    artist_search = client.get(f"{API_PREFIX}/search?q=Beta", headers=auth())
+    assert artist_search.status_code == 200, artist_search.text
+    assert any(track["artistName"] == "Beta" for track in artist_search.json()["tracks"])
+
+    album_search = client.get(f"{API_PREFIX}/search?q=Shared Compilation", headers=auth())
+    assert album_search.status_code == 200, album_search.text
+    assert album_search.json()["albums"]
+    assert album_search.json()["tracks"]
+
     response = client.get(
         f"{API_PREFIX}/tracks/{track_id}/stream?token=test-token",
         headers={"Range": "bytes=0-9"},
@@ -92,3 +101,8 @@ def test_stream_supports_ranges_with_media_token(
     assert response.status_code == 206
     assert response.content == b"a" * 10
     assert response.headers["content-range"].startswith("bytes 0-9/")
+
+    album_id = album_search.json()["albums"][0]["id"]
+    artwork = client.get(f"{API_PREFIX}/albums/{album_id}/artwork?token=test-token")
+    assert artwork.status_code == 200
+    assert artwork.content.startswith(b"\xff\xd8")

@@ -30,8 +30,8 @@ async def upload_library(
 ) -> LibraryStatus:
     if not file.filename:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No file provided")
-    if not file.filename.lower().endswith(".db"):
-        raise HTTPException(422, "File must have a .db extension")
+    if not file.filename.lower().endswith((".db", ".sqlite", ".sqlite3")):
+        raise HTTPException(422, "File must have a .db, .sqlite or .sqlite3 extension")
 
     manager.config.data_dir.mkdir(parents=True, exist_ok=True)
     temporary = manager.config.data_dir / f".upload-{uuid.uuid4().hex}.db"
