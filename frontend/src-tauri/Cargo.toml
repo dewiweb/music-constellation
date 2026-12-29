@@ -1,10 +1,10 @@
 [package]
 name = "music-constellation"
-version = "2.1.0"
+version = "3.0.0"
 description = "Music library visualization with interactive force-directed graph"
 authors = ["Music Constellation"]
 license = "MIT"
-repository = "https://github.com/music-constellation/music-constellation"
+repository = "https://github.com/dewiweb/music-constellation"
 edition = "2021"
 rust-version = "1.92"
 
@@ -22,3 +22,4 @@ log = "0.4"
 tauri = { version = "2.13.1", features = [] }
 tauri-plugin-log = "2.7.1"
 tauri-plugin-shell = "2.6"
+uuid = { version = "1.19.0", features = ["v4"] }

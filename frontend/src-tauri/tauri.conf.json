@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Music Constellation",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "identifier": "com.musicconstellation.app",
   "build": {
     "frontendDist": "../dist",
@@ -15,21 +15,49 @@
         "title": "Music Constellation",
         "width": 1400,
         "height": 900,
-        "minWidth": 800,
-        "minHeight": 600,
+        "minWidth": 1000,
+        "minHeight": 680,
         "resizable": true,
         "fullscreen": false,
         "decorations": true,
-        "devtools": true
+        "devtools": false
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "connect-src": "'self' ipc: http://ipc.localhost http://127.0.0.1:* http://localhost:*",
+        "img-src": "'self' data: blob: http://127.0.0.1:* http://localhost:*",
+        "media-src": "'self' blob: http://127.0.0.1:* http://localhost:*",
+        "font-src": "'self' data:",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "frame-src": "'none'",
+        "form-action": "'none'"
+      },
+      "devCsp": {
+        "default-src": "'self'",
+        "script-src": "'self' 'unsafe-eval'",
+        "style-src": "'self' 'unsafe-inline'",
+        "connect-src": "'self' ipc: http://ipc.localhost http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*",
+        "img-src": "'self' data: blob: http://127.0.0.1:* http://localhost:*",
+        "media-src": "'self' blob: http://127.0.0.1:* http://localhost:*",
+        "font-src": "'self' data:",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "frame-src": "'none'",
+        "form-action": "'none'"
+      }
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["appimage", "deb"],
+    "targets": [
+      "appimage",
+      "deb"
+    ],
     "externalBin": [
       "binaries/music-constellation-backend"
     ],

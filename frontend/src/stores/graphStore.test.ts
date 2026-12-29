@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush } from 'solid-js';
+
+import type { GraphSnapshot } from '@/lib/types';
+import { collapseEntity, expandEntity, graphStore, loadBootstrap } from '@/stores/graphStore';
+
+const mocks = vi.hoisted(() => ({
+  bootstrap: vi.fn(),
+  neighborhood: vi.fn(),
+}));
+
+vi.mock('@/lib/api', () => ({
+  api: {
+    graph: {
+      bootstrap: mocks.bootstrap,
+      neighborhood: mocks.neighborhood,
+    },
+  },
+}));
+
+function node(id: string, type: 'genre' | 'artist' | 'album' | 'track', weight = 10) {
+  return {
+    id,
+    entityType: type,
+    label: id.toUpperCase(),
+    weight,
+    metrics: {},
+  };
+}
+
+function snapshot(nodes: ReturnType<typeof node>[], edges: Partial<GraphSnapshot['edges'][number]>[], center: string | null = null): GraphSnapshot {
+  return {
+    center,
+    nodes,
+    edges: edges.map((edge) => ({
+      source: String(edge.source),
+      target: String(edge.target),
+      edgeType: edge.edgeType ?? 'genre-artist',
+      weight: edge.weight ?? 0.5,
+    })),
+  };
+}
+
+describe('graphStore progressive ownership', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.bootstrap.mockResolvedValue(
+      snapshot(
+        [node('g1', 'genre'), node('g2', 'genre')],
+        [{ source: 'g1', target: 'g2', edgeType: 'genre-genre' }],
+      ),
+    );
+    mocks.neighborhood.mockResolvedValue(
+      snapshot(
+        [node('g1', 'genre'), node('a1', 'artist'), node('a2', 'artist')],
+        [
+          { source: 'g1', target: 'a1' },
+          { source: 'g1', target: 'a2' },
+        ],
+        'g1',
+      ),
+    );
+  });
+
+  it('removes only nodes owned by a collapsed expansion', async () => {
+    await loadBootstrap();
+    flush();
+    expect(graphStore.nodes().map((item) => item.id).sort()).toEqual(['g1', 'g2']);
+
+    const expanded = await expandEntity({ type: 'genre', id: 'g1', label: 'G1' });
+    flush();
+    expect(expanded).toBe(true);
+    expect(graphStore.nodes().map((item) => item.id).sort()).toEqual(['a1', 'a2', 'g1', 'g2']);
+    expect(graphStore.edges()).toHaveLength(3);
+
+    collapseEntity('g1');
+    flush();
+
+    expect(graphStore.nodes().map((item) => item.id).sort()).toEqual(['g1', 'g2']);
+    expect(graphStore.edges()).toHaveLength(1);
+    expect(graphStore.edges()[0]?.edgeType).toBe('genre-genre');
+  });
+
+  it('keeps shared nodes when they belong to another expansion', async () => {
+    await loadBootstrap();
+    flush();
+    await expandEntity({ type: 'genre', id: 'g1', label: 'G1' });
+
+    mocks.neighborhood.mockResolvedValueOnce(
+      snapshot(
+        [node('g2', 'genre'), node('a2', 'artist')],
+        [{ source: 'g2', target: 'a2' }],
+        'g2',
+      ),
+    );
+    await expandEntity({ type: 'genre', id: 'g2', label: 'G2' });
+    flush();
+
+    collapseEntity('g1');
+    flush();
+
+    expect(graphStore.nodes().some((item) => item.id === 'a1')).toBe(false);
+    expect(graphStore.nodes().some((item) => item.id === 'a2')).toBe(true);
+  });
+});

@@ -1,36 +1,19 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import solidPlugin from 'vite-plugin-solid';
-import { resolve } from 'path';
+import solidPlugin from '@solidjs/vite-plugin';
 
 export default defineConfig({
   plugins: [solidPlugin()],
   resolve: {
     alias: {
-      '@': resolve(__dirname, './src'),
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
   server: {
     port: 3000,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:8001',
-        changeOrigin: true,
-      },
-    },
+    strictPort: true,
   },
   build: {
-    target: 'esnext',
-    minify: 'esbuild',
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          pixi: ['pixi.js'],
-          solid: ['solid-js'],
-        },
-      },
-    },
-  },
-  worker: {
-    format: 'es',
+    target: 'es2022',
   },
 });

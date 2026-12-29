@@ -1841,7 +1841,7 @@ dependencies = [
 
 [[package]]
 name = "music-constellation"
-version = "2.1.0"
+version = "3.0.0"
 dependencies = [
  "log",
  "serde",
@@ -1850,6 +1850,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-log",
  "tauri-plugin-shell",
+ "uuid",
 ]
 
 [[package]]
