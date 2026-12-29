@@ -8,7 +8,7 @@ PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 IMAGE_NAME="${APPIMAGE_BUILD_IMAGE:-music-constellation-tauri-build:v3}"
 CACHE_DIR="$PROJECT_DIR/.build/docker-cache"
 
-mkdir -p "$CACHE_DIR/cargo" "$CACHE_DIR/npm" "$CACHE_DIR/uv"
+mkdir -p "$CACHE_DIR/cargo" "$CACHE_DIR/npm" "$CACHE_DIR/uv" "$CACHE_DIR/home/.cache"
 
 echo "==> Building the reproducible Docker toolchain"
 docker build \
@@ -22,6 +22,8 @@ docker run --rm \
     --env CARGO_HOME=/src/.build/docker-cache/cargo \
     --env npm_config_cache=/src/.build/docker-cache/npm \
     --env UV_CACHE_DIR=/src/.build/docker-cache/uv \
+    --env HOME=/src/.build/docker-cache/home \
+    --env XDG_CACHE_HOME=/src/.build/docker-cache/home/.cache \
     --volume "$PROJECT_DIR:/src" \
     --workdir /src \
     "$IMAGE_NAME" \
