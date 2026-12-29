@@ -21,7 +21,11 @@ jobs:
       - name: Collect artifacts and checksums
         run: |
           mkdir -p dist-release
-          cp frontend/src-tauri/target/release/bundle/appimage/*.AppImage dist-release/
+          for artifact in frontend/src-tauri/target/release/bundle/appimage/*.AppImage; do
+            artifact_name="$(basename "$artifact")"
+            release_name="${artifact_name// /.}"
+            cp "$artifact" "dist-release/$release_name"
+          done
           (cd dist-release && sha256sum *.AppImage > SHA256SUMS.txt)
           ls -lh dist-release
       - uses: actions/upload-artifact@v4

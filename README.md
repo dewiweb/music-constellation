@@ -29,8 +29,8 @@ compilations, puis propose une exploration progressive des genres, artistes, alb
 2. Rendez-la exécutable puis lancez-la :
 
    ```bash
-   chmod +x "Music Constellation_3.1.0_amd64.AppImage"
-   ./"Music Constellation_3.1.0_amd64.AppImage"
+   chmod +x "Music.Constellation_3.1.0_amd64.AppImage"
+   ./"Music.Constellation_3.1.0_amd64.AppImage"
    ```
 
 3. Cliquez sur **Importer beets** et sélectionnez votre `library.db`.
