@@ -1,59 +1,73 @@
-#!/bin/bash
-# Bundle the Python backend for AppImage distribution
+#!/usr/bin/env bash
+# Build the frozen Python backend sidecar using the locked backend dependency set.
 
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 BACKEND_DIR="$PROJECT_DIR/backend"
 BUNDLE_DIR="$PROJECT_DIR/frontend/src-tauri/binaries"
-VENV_DIR="$PROJECT_DIR/.venv-bundle"
 
-echo "==> Bundling Music Constellation Backend"
-
-# Create bundle directory
-mkdir -p "$BUNDLE_DIR"
-
-# Create virtual environment if it doesn't exist
-if [ ! -d "$VENV_DIR" ]; then
-    echo "==> Creating virtual environment..."
-    python3 -m venv "$VENV_DIR"
+if ! command -v uv >/dev/null 2>&1; then
+    echo "error: uv is required to reproduce the locked backend build" >&2
+    exit 1
 fi
 
-# Activate virtual environment
-source "$VENV_DIR/bin/activate"
+case "$(uname -m)" in
+    x86_64|amd64) TARGET_TRIPLE="x86_64-unknown-linux-gnu" ;;
+    aarch64|arm64) TARGET_TRIPLE="aarch64-unknown-linux-gnu" ;;
+    *)
+        echo "error: unsupported Linux architecture: $(uname -m)" >&2
+        exit 1
+        ;;
+esac
 
-# Install dependencies
-echo "==> Installing dependencies..."
-pip install --quiet --upgrade pip
-pip install --quiet pyinstaller
-pip install --quiet -e "$BACKEND_DIR"
+BINARY_NAME="music-constellation-backend-${TARGET_TRIPLE}"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
-# Create the PyInstaller spec
-cd "$BACKEND_DIR"
+echo "==> Exporting locked backend dependencies"
+(
+    cd "$BACKEND_DIR"
+    uv export --frozen --no-dev --extra packaging --no-emit-project \
+        --format requirements-txt --output-file "$TMP_DIR/requirements.txt"
+)
 
-pyinstaller \
-    --onefile \
-    --name "music-constellation-backend-x86_64-unknown-linux-gnu" \
-    --hidden-import=uvicorn.logging \
-    --hidden-import=uvicorn.loops \
-    --hidden-import=uvicorn.loops.auto \
-    --hidden-import=uvicorn.protocols \
-    --hidden-import=uvicorn.protocols.http \
-    --hidden-import=uvicorn.protocols.http.auto \
-    --hidden-import=uvicorn.protocols.websockets \
-    --hidden-import=uvicorn.protocols.websockets.auto \
-    --hidden-import=uvicorn.lifespan \
-    --hidden-import=uvicorn.lifespan.on \
-    --hidden-import=aiosqlite \
-    --hidden-import=sqlalchemy.dialects.sqlite \
-    --add-data "app:app" \
-    --distpath "$BUNDLE_DIR" \
-    -y \
-    app/main.py
+echo "==> Creating an isolated packaging environment"
+uv venv --seed "$TMP_DIR/venv" >/dev/null
+uv pip install --python "$TMP_DIR/venv/bin/python" \
+    --requirement "$TMP_DIR/requirements.txt"
+PACKAGE_SOURCE="$TMP_DIR/backend-source"
+mkdir -p "$PACKAGE_SOURCE"
+cp -a "$BACKEND_DIR/app" "$PACKAGE_SOURCE/app"
+cp "$BACKEND_DIR/pyproject.toml" "$BACKEND_DIR/README.md" "$PACKAGE_SOURCE/"
+uv pip install --python "$TMP_DIR/venv/bin/python" \
+    --no-deps --no-build-isolation "$PACKAGE_SOURCE"
 
-# Deactivate virtual environment
-deactivate
+mkdir -p "$BUNDLE_DIR"
 
-echo "==> Backend bundled to: $BUNDLE_DIR"
-echo "==> Done!"
+echo "==> Bundling $BINARY_NAME"
+(
+    cd "$BACKEND_DIR"
+    "$TMP_DIR/venv/bin/pyinstaller" \
+        --onefile \
+        --name "$BINARY_NAME" \
+        --hidden-import=uvicorn.logging \
+        --hidden-import=uvicorn.loops \
+        --hidden-import=uvicorn.loops.auto \
+        --hidden-import=uvicorn.protocols \
+        --hidden-import=uvicorn.protocols.http \
+        --hidden-import=uvicorn.protocols.http.auto \
+        --hidden-import=uvicorn.protocols.websockets \
+        --hidden-import=uvicorn.protocols.websockets.auto \
+        --hidden-import=uvicorn.lifespan \
+        --hidden-import=uvicorn.lifespan.on \
+        --distpath "$BUNDLE_DIR" \
+        --workpath "$TMP_DIR/pyinstaller-build" \
+        --specpath "$TMP_DIR" \
+        --noconfirm \
+        app/main.py
+)
+
+chmod +x "$BUNDLE_DIR/$BINARY_NAME"
+echo "==> Backend bundled to: $BUNDLE_DIR/$BINARY_NAME"

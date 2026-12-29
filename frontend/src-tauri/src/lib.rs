@@ -30,14 +30,6 @@ fn get_backend_config(state: tauri::State<'_, BackendSession>) -> Option<Backend
     }
 }
 
-#[tauri::command]
-fn get_backend_port(state: tauri::State<'_, BackendSession>) -> Option<u16> {
-    match state.inner().port.load(Ordering::Relaxed) {
-        0 => None,
-        port => Some(port),
-    }
-}
-
 fn find_available_port() -> Option<u16> {
     for port in 8001..=8099 {
         if TcpListener::bind(("127.0.0.1", port)).is_ok() {
@@ -135,10 +127,7 @@ pub fn run() {
             port: AtomicU16::new(0),
             token: uuid::Uuid::new_v4().simple().to_string(),
         })
-        .invoke_handler(tauri::generate_handler![
-            get_backend_config,
-            get_backend_port
-        ])
+        .invoke_handler(tauri::generate_handler![get_backend_config])
         .setup(move |app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(

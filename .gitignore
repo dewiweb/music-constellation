@@ -42,6 +42,9 @@ frontend/.cache/
 frontend/src-tauri/target/
 *.AppImage
 
+# Generated backend sidecars (rebuilt by scripts/bundle-backend.sh)
+frontend/src-tauri/binaries/music-constellation-backend-*
+
 # IDE
 .vscode/
 .idea/
@@ -78,3 +81,6 @@ Thumbs.db
 htmlcov/
 .pytest_cache/
 .mypy_cache/
+
+# Local build caches
+.build/
