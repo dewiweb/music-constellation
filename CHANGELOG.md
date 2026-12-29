@@ -4,6 +4,12 @@ All notable changes to Music Constellation will be documented in this file.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-29
+
+### Breaking changes
+- Replaced the unauthenticated network-capable v2 backend with a desktop-local, loopback-only authenticated API v3
+- Removed the generated PyInstaller sidecar from git; downstream builds must use `scripts/bundle-backend.sh` or the containerized AppImage build
+
 ### Changed — v3 desktop rewrite
 - Rewrote the backend around a validated, normalized beets index with stable opaque IDs
 - Correctly model canonical beets albums, synthetic albums, standalone tracks and compilation participants
