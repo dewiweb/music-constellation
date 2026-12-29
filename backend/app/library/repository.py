@@ -115,14 +115,17 @@ class LibraryRepository:
             return {}
         return {str(row["key"]): str(row["value"]) for row in rows}
 
-    def list_genres(self, offset: int = 0, limit: int = 100) -> tuple[list[dict[str, Any]], int]:
+    def list_genres(
+        self, offset: int = 0, limit: int | None = 100
+    ) -> tuple[list[dict[str, Any]], int]:
+        sql_limit = limit if limit is not None else -1
         rows = self._rows(
             """
             SELECT * FROM genres
             ORDER BY track_count DESC, normalized_name ASC
             LIMIT ? OFFSET ?
             """,
-            (limit, offset),
+            (sql_limit, offset),
         )
         total = int(self._row("SELECT COUNT(*) AS c FROM genres")["c"])  # type: ignore[index]
         return [self._genre(row) for row in rows], total
@@ -492,7 +495,7 @@ class LibraryRepository:
             "duration": track["duration"],
         }
 
-    def graph_bootstrap(self, limit: int = 80, max_edges: int = 240) -> dict[str, Any]:
+    def graph_bootstrap(self, limit: int | None = 80, max_edges: int = 240) -> dict[str, Any]:
         genres, _ = self.list_genres(0, limit)
         ids = [genre["id"] for genre in genres]
         edges: list[sqlite3.Row] = []

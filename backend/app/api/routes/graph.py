@@ -14,9 +14,10 @@ router = APIRouter(prefix="/graph", tags=["graph"])
 def graph_bootstrap(
     limit: int = Query(default=80, ge=10, le=200),
     max_edges: int = Query(default=240, ge=0, le=800),
+    exhaustive: bool = Query(default=False),
     repository: LibraryRepository = Depends(get_repository),
 ) -> GraphSnapshot:
-    return GraphSnapshot(**repository.graph_bootstrap(limit, max_edges))
+    return GraphSnapshot(**repository.graph_bootstrap(None if exhaustive else limit, max_edges))
 
 
 @router.get("/neighborhood/{entity_type}/{entity_id}", response_model=GraphSnapshot)

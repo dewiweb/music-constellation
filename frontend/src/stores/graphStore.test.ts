@@ -128,6 +128,19 @@ describe('graphStore progressive ownership', () => {
     expect(graphStore.edges()).toHaveLength(1);
   });
 
+  it('forwards exhaustive bootstrap options for the global density preset', async () => {
+    await loadBootstrap({ exhaustive: true, maxEdges: 800 });
+    flush();
+
+    expect(mocks.bootstrap).toHaveBeenLastCalledWith(80, { exhaustive: true, maxEdges: 800 });
+    expect(graphStore.nodes()).toHaveLength(2);
+    expect(graphStore.bootstrapExhaustive()).toBe(true);
+
+    await loadBootstrap();
+    flush();
+    expect(graphStore.bootstrapExhaustive()).toBe(false);
+  });
+
   it('requests and tracks an exhaustive expansion explicitly', async () => {
     await loadBootstrap();
     flush();

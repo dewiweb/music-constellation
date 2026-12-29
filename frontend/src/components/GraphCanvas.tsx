@@ -74,6 +74,9 @@ function truncate(value: string, max = 28): string {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
+const STANDARD_MIN_ZOOM = 0.18;
+const EXHAUSTIVE_MIN_ZOOM = 0.06;
+
 export function GraphCanvas() {
   let host!: HTMLDivElement;
   const [hovered, setHovered] = createSignal<HoverState | null>(null);
@@ -428,7 +431,8 @@ export function GraphCanvas() {
       // Large libraries produce a few weakly connected outliers. When fitting the initial
       // constellation, privilege the dense central percentile instead of letting those
       // outliers make every label microscopic. Users can still pan/zoom to the periphery.
-      if (visibleNodes.length >= 20) {
+      const exhaustiveBootstrap = graphStore.bootstrapExhaustive();
+      if (!exhaustiveBootstrap && visibleNodes.length >= 20) {
         const xs = visibleNodes.map((node) => node.x ?? 0).sort((left, right) => left - right);
         const ys = visibleNodes.map((node) => node.y ?? 0).sort((left, right) => left - right);
         const percentileIndex = (ratio: number) => Math.floor(ratio * (visibleNodes.length - 1));
@@ -442,7 +446,7 @@ export function GraphCanvas() {
       const availableWidth = Math.max(160, host.clientWidth - padding * 2);
       const availableHeight = Math.max(160, host.clientHeight - padding * 2);
       const zoom = Math.max(
-        0.18,
+        exhaustiveBootstrap ? EXHAUSTIVE_MIN_ZOOM : STANDARD_MIN_ZOOM,
         Math.min(1.18, Math.min(availableWidth / graphWidth, availableHeight / graphHeight)),
       );
       const centerX = (minX + maxX) / 2;
@@ -555,7 +559,8 @@ export function GraphCanvas() {
         y: (pointerY - world.position.y) / world.scale.y,
       };
       const factor = Math.exp(-event.deltaY * 0.0012);
-      const nextZoom = Math.max(0.18, Math.min(4.5, world.scale.x * factor));
+      const minZoom = graphStore.bootstrapExhaustive() ? EXHAUSTIVE_MIN_ZOOM : STANDARD_MIN_ZOOM;
+      const nextZoom = Math.max(minZoom, Math.min(4.5, world.scale.x * factor));
       world.scale.set(nextZoom);
       world.position.set(pointerX - before.x * nextZoom, pointerY - before.y * nextZoom);
       queueRender();

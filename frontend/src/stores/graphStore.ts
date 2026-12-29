@@ -28,6 +28,12 @@ export interface ExpandEntityOptions {
   exhaustive?: boolean;
 }
 
+export interface LoadBootstrapOptions {
+  limit?: number;
+  exhaustive?: boolean;
+  maxEdges?: number;
+}
+
 const TYPE_PALETTES: Record<EntityType, string[]> = {
   genre: ['#43e6a0', '#35d6c3', '#69df82', '#2fcba5', '#7be495'],
   artist: ['#58a6ff', '#6f8fff', '#38bdf8', '#82aaff'],
@@ -51,6 +57,7 @@ const [loadingExpansion, setLoadingExpansion] = createSignal<string | null>(null
 const [graphLoading, setGraphLoading] = createSignal(false);
 const [graphError, setGraphError] = createSignal<string | null>(null);
 const [resetCounter, setResetCounter] = createSignal(0);
+const [bootstrapExhaustive, setBootstrapExhaustive] = createSignal(false);
 
 export const graphStore = {
   nodes,
@@ -62,6 +69,7 @@ export const graphStore = {
   graphLoading,
   graphError,
   resetCounter,
+  bootstrapExhaustive,
 };
 
 const expandedSet = new Set<string>();
@@ -211,7 +219,8 @@ export function selectNode(node: VisualNode): void {
   setSelectedEntity({ type: node.entityType, id: node.id, label: node.label });
 }
 
-export async function loadBootstrap(limit = 80): Promise<void> {
+export async function loadBootstrap(options: LoadBootstrapOptions = {}): Promise<void> {
+  const { limit = 80, ...requestOptions } = options;
   const generation = ++graphGeneration;
   expansionSequence += 1;
   setLoadingExpansion(null);
@@ -219,9 +228,10 @@ export async function loadBootstrap(limit = 80): Promise<void> {
   setGraphError(null);
   clearInternalGraph();
   try {
-    const snapshot = await api.graph.bootstrap(limit);
+    const snapshot = await api.graph.bootstrap(limit, requestOptions);
     if (generation !== graphGeneration) return;
     mergeSnapshot(snapshot, 'bootstrap');
+    setBootstrapExhaustive(Boolean(options.exhaustive));
     setResetCounter((value) => value + 1);
   } catch (error) {
     if (generation === graphGeneration) setGraphError(errorMessage(error));

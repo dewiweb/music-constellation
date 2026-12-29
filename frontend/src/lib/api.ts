@@ -386,8 +386,16 @@ export const api = {
   },
 
   graph: {
-    bootstrap: async (limit = 80) =>
-      normalizeGraph(await request<WireGraphSnapshot>(`/graph/bootstrap${queryString({ limit })}`)),
+    bootstrap: async (limit = 80, options: { exhaustive?: boolean; maxEdges?: number } = {}) =>
+      normalizeGraph(
+        await request<WireGraphSnapshot>(
+          `/graph/bootstrap${queryString({
+            limit: options.exhaustive ? undefined : limit,
+            max_edges: options.maxEdges,
+            exhaustive: options.exhaustive ? true : undefined,
+          })}`,
+        ),
+      ),
     neighborhood: async (entityType: EntityType, entityId: string, limit = 24, exhaustive = false) => {
       return normalizeGraph(
         await request<WireGraphSnapshot>(

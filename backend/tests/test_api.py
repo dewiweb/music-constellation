@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import sqlite3
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
@@ -151,3 +152,62 @@ def test_graph_neighborhood_accepts_exhaustive_mode(
     assert any(node["type"] == "artist" for node in exhaustive.json()["nodes"])
     assert any(node["type"] == "album" for node in exhaustive.json()["nodes"])
     assert not any(node["type"] == "album" for node in sampled.json()["nodes"])
+
+
+def test_graph_bootstrap_exhaustive_mode_returns_every_genre(
+    backend_config: BackendConfig, beets_database: Path, tmp_path: Path
+) -> None:
+    extra_genre_count = 230
+    genre_tags = "; ".join(f"Genre {index:03d}" for index in range(extra_genre_count))
+    with sqlite3.connect(beets_database) as conn:
+        conn.execute(
+            "INSERT INTO items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                900,
+                b"/tmp/genre-density.mp3",
+                "Genre Density",
+                "Genre Artist",
+                "Genre Artist",
+                "",
+                None,
+                genre_tags,
+                "",
+                2023,
+                None,
+                None,
+                60.0,
+                "MP3",
+                320000,
+                "",
+            ),
+        )
+        conn.commit()
+
+    manager = LibraryManager(backend_config)
+    upload = tmp_path / "upload.db"
+    shutil.copy2(beets_database, upload)
+
+    import asyncio
+
+    asyncio.run(manager.install_upload(upload))
+    client = make_client(manager)
+
+    status = client.get(f"{API_PREFIX}/library/status", headers=auth())
+    assert status.status_code == 200, status.text
+    genre_total = status.json()["stats"]["genreCount"]
+    assert genre_total > 200
+
+    sampled = client.get(
+        f"{API_PREFIX}/graph/bootstrap?limit=10&max_edges=800",
+        headers=auth(),
+    )
+    exhaustive = client.get(
+        f"{API_PREFIX}/graph/bootstrap?limit=10&max_edges=800&exhaustive=true",
+        headers=auth(),
+    )
+
+    assert sampled.status_code == 200, sampled.text
+    assert exhaustive.status_code == 200, exhaustive.text
+    assert len(sampled.json()["nodes"]) == 10
+    assert len(exhaustive.json()["nodes"]) == genre_total
+    assert len(exhaustive.json()["edges"]) <= 800
