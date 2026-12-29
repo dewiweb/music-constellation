@@ -1,11 +1,12 @@
 import { createSignal } from 'solid-js';
 
 import { api } from '@/lib/api';
-import type { EntityType, TrackSummary } from '@/lib/types';
+import type { EntityType, Page, TrackSummary } from '@/lib/types';
 
 export type RepeatMode = 'none' | 'all' | 'one';
 
-const MAX_QUEUE_BATCH = 200;
+const QUEUE_PAGE_SIZE = 500;
+const QUEUE_FETCH_CONCURRENCY = 4;
 
 const [queue, setQueue] = createSignal<TrackSummary[]>([]);
 const [currentIndex, setCurrentIndex] = createSignal(-1);
@@ -14,6 +15,7 @@ const [isPlaying, setIsPlaying] = createSignal(false);
 const [volume, setVolume] = createSignal(0.82);
 const [repeat, setRepeat] = createSignal<RepeatMode>('none');
 const [shuffle, setShuffle] = createSignal(false);
+const [shuffleOrder, setShuffleOrder] = createSignal<number[]>([]);
 const [queueError, setQueueError] = createSignal<string | null>(null);
 const [playbackError, setPlaybackError] = createSignal<string | null>(null);
 const [loadingQueue, setLoadingQueue] = createSignal(false);
@@ -59,25 +61,84 @@ function shuffled<T>(items: T[]): T[] {
   return output;
 }
 
-function publishQueue(nextQueue: TrackSummary[], nextIndex: number, autoplay: boolean): void {
+function createShuffleOrder(trackCount: number, firstIndex: number): number[] {
+  if (trackCount <= 0 || firstIndex < 0 || firstIndex >= trackCount) return [];
+  const rest = Array.from({ length: trackCount }, (_, index) => index).filter((index) => index !== firstIndex);
+  return [firstIndex, ...shuffled(rest)];
+}
+
+function validShuffleOrder(order: number[], trackCount: number): boolean {
+  return (
+    order.length === trackCount &&
+    new Set(order).size === trackCount &&
+    order.every((index) => Number.isInteger(index) && index >= 0 && index < trackCount)
+  );
+}
+
+function activeShuffleOrder(trackCount: number, current: number): number[] {
+  const existing = shuffleOrder();
+  if (validShuffleOrder(existing, trackCount) && existing.includes(current)) return existing;
+  const regenerated = createShuffleOrder(trackCount, current);
+  setShuffleOrder(regenerated);
+  return regenerated;
+}
+
+function remapShuffleOrderAfterRemoval(removedIndex: number): void {
+  setShuffleOrder(
+    shuffleOrder()
+      .filter((index) => index !== removedIndex)
+      .map((index) => (index > removedIndex ? index - 1 : index)),
+  );
+}
+
+function publishQueue(
+  nextQueue: TrackSummary[],
+  nextIndex: number,
+  autoplay: boolean,
+  shuffleEnabled = shuffle(),
+): void {
+  const queueChanged = nextQueue !== queue();
   const track = nextIndex >= 0 ? nextQueue[nextIndex] : null;
   setQueue(nextQueue);
   setCurrentIndex(nextIndex);
   setCurrentTrack(track);
+  if (!shuffleEnabled) {
+    setShuffleOrder([]);
+  } else if (queueChanged || !validShuffleOrder(shuffleOrder(), nextQueue.length)) {
+    setShuffleOrder(createShuffleOrder(nextQueue.length, nextIndex));
+  }
   setPositionSeconds(0);
   setDurationSeconds(track?.durationSeconds ?? 0);
   setIsPlaying(autoplay && track !== null);
   setPlaybackError(null);
 }
 
+type TrackPageLoader = (id: string, page: number, pageSize: number) => Promise<Page<TrackSummary>>;
+
+async function fetchAllTrackPages(loadPage: TrackPageLoader, id: string): Promise<TrackSummary[]> {
+  const first = await loadPage(id, 1, QUEUE_PAGE_SIZE);
+  if (!first.hasNext) return first.items;
+
+  const pageSize = Math.max(1, first.pageSize);
+  const pageCount = Math.ceil(first.total / pageSize);
+  const remaining: Page<TrackSummary>[] = [];
+  for (let page = 2; page <= pageCount; page += QUEUE_FETCH_CONCURRENCY) {
+    const batchSize = Math.min(QUEUE_FETCH_CONCURRENCY, pageCount - page + 1);
+    const batch = await Promise.all(
+      Array.from({ length: batchSize }, (_, index) => loadPage(id, page + index, pageSize)),
+    );
+    remaining.push(...batch);
+  }
+  return [first, ...remaining].flatMap((page) => page.items);
+}
+
 export async function fetchTracksForEntity(type: EntityType, id: string): Promise<TrackSummary[]> {
   if (type === 'album') {
-    const page = await api.albums.tracks(id, 1, MAX_QUEUE_BATCH);
-    return page.items;
+    return fetchAllTrackPages(api.albums.tracks, id);
   }
   if (type === 'artist') {
-    const page = await api.artists.tracks(id, 1, MAX_QUEUE_BATCH);
-    return [...page.items].sort((left, right) => {
+    const tracks = await fetchAllTrackPages(api.artists.tracks, id);
+    return [...tracks].sort((left, right) => {
       const album = (left.albumTitle ?? '').localeCompare(right.albumTitle ?? '', 'fr');
       if (album !== 0) return album;
       const disc = (left.discNumber ?? 1) - (right.discNumber ?? 1);
@@ -86,8 +147,7 @@ export async function fetchTracksForEntity(type: EntityType, id: string): Promis
     });
   }
   if (type === 'genre') {
-    const page = await api.genres.tracks(id, 1, MAX_QUEUE_BATCH);
-    return page.items;
+    return fetchAllTrackPages(api.genres.tracks, id);
   }
   const track = await api.tracks.get(id);
   return [track];
@@ -97,13 +157,15 @@ export async function playEntity(type: EntityType, id: string, randomize = false
   setLoadingQueue(true);
   setQueueError(null);
   try {
-    let tracks = dedupeTracks(await fetchTracksForEntity(type, id));
-    if (randomize) tracks = shuffled(tracks);
+    const tracks = dedupeTracks(await fetchTracksForEntity(type, id));
     if (tracks.length === 0) {
       setQueueError('Aucune piste lisible pour cette entité.');
       return false;
     }
-    publishQueue(tracks, 0, true);
+    const shuffleEnabled = randomize || shuffle();
+    if (randomize) setShuffle(true);
+    const startIndex = shuffleEnabled ? Math.floor(Math.random() * tracks.length) : 0;
+    publishQueue(tracks, startIndex, true, shuffleEnabled);
     return true;
   } catch (error) {
     setQueueError(errorMessage(error));
@@ -153,7 +215,17 @@ export function addTracksToQueue(tracks: TrackSummary[]): void {
     return;
   }
 
-  setQueue([...existing, ...additions]);
+  const nextQueue = [...existing, ...additions];
+  setQueue(nextQueue);
+  if (shuffle()) {
+    const baseOrder = validShuffleOrder(shuffleOrder(), existing.length)
+      ? shuffleOrder()
+      : createShuffleOrder(existing.length, currentIndex());
+    const additionIndexes = shuffled(
+      Array.from({ length: additions.length }, (_, index) => existing.length + index),
+    );
+    setShuffleOrder([...baseOrder, ...additionIndexes]);
+  }
 }
 
 export function playQueueIndex(index: number): void {
@@ -190,18 +262,24 @@ export function nextTrack(auto = false): void {
   const index = currentIndex();
 
   let nextIndex: number;
+  let reachedEnd = false;
   if (shuffle() && tracks.length > 1) {
-    do {
-      nextIndex = Math.floor(Math.random() * tracks.length);
-    } while (nextIndex === index);
+    const order = activeShuffleOrder(tracks.length, index);
+    const position = Math.max(0, order.indexOf(index));
+    if (position + 1 >= order.length) {
+      reachedEnd = true;
+      nextIndex = order[0] ?? 0;
+    } else {
+      nextIndex = order[position + 1];
+    }
   } else {
     nextIndex = index + 1;
+    reachedEnd = nextIndex >= tracks.length;
+    if (reachedEnd) nextIndex = 0;
   }
 
-  if (nextIndex >= tracks.length) {
-    if (repeat() === 'all' || (!auto && repeat() !== 'none')) {
-      nextIndex = 0;
-    } else {
+  if (reachedEnd) {
+    if (repeat() !== 'all' && (auto || repeat() === 'none')) {
       stoppedAtEnd();
       return;
     }
@@ -214,7 +292,14 @@ export function previousTrack(): void {
   const tracks = queue();
   if (tracks.length === 0) return;
   const index = currentIndex();
-  const previous = index > 0 ? index - 1 : repeat() === 'all' ? tracks.length - 1 : 0;
+  let previous: number;
+  if (shuffle() && tracks.length > 1) {
+    const order = activeShuffleOrder(tracks.length, index);
+    const position = Math.max(0, order.indexOf(index));
+    previous = position > 0 ? order[position - 1] : repeat() === 'all' ? order[order.length - 1] : index;
+  } else {
+    previous = index > 0 ? index - 1 : repeat() === 'all' ? tracks.length - 1 : 0;
+  }
   publishQueue(tracks, previous, true);
 }
 
@@ -237,6 +322,7 @@ export function removeQueueIndex(index: number): void {
     if (index < current) nextIndex = current - 1;
     setQueue(next);
     setCurrentIndex(nextIndex);
+    remapShuffleOrderAfterRemoval(index);
   }
 }
 
@@ -251,7 +337,13 @@ export function cycleRepeat(): void {
 }
 
 export function toggleShuffle(): void {
-  setShuffle(!shuffle());
+  if (shuffle()) {
+    setShuffle(false);
+    setShuffleOrder([]);
+    return;
+  }
+  setShuffle(true);
+  setShuffleOrder(createShuffleOrder(queue().length, currentIndex()));
 }
 
 export function setPlaybackPosition(seconds: number): void {

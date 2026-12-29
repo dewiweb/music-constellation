@@ -23,6 +23,11 @@ export interface EntityRef {
   label: string;
 }
 
+export interface ExpandEntityOptions {
+  limit?: number;
+  exhaustive?: boolean;
+}
+
 const TYPE_PALETTES: Record<EntityType, string[]> = {
   genre: ['#43e6a0', '#35d6c3', '#69df82', '#2fcba5', '#7be495'],
   artist: ['#58a6ff', '#6f8fff', '#38bdf8', '#82aaff'],
@@ -41,6 +46,7 @@ const [nodes, setNodes] = createSignal<VisualNode[]>([]);
 const [edges, setEdges] = createSignal<VisualEdge[]>([]);
 const [selectedEntity, setSelectedEntity] = createSignal<EntityRef | null>(null);
 const [expandedIds, setExpandedIds] = createSignal<string[]>([]);
+const [exhaustiveIds, setExhaustiveIds] = createSignal<string[]>([]);
 const [loadingExpansion, setLoadingExpansion] = createSignal<string | null>(null);
 const [graphLoading, setGraphLoading] = createSignal(false);
 const [graphError, setGraphError] = createSignal<string | null>(null);
@@ -51,6 +57,7 @@ export const graphStore = {
   edges,
   selectedEntity,
   expandedIds,
+  exhaustiveIds,
   loadingExpansion,
   graphLoading,
   graphError,
@@ -58,6 +65,7 @@ export const graphStore = {
 };
 
 const expandedSet = new Set<string>();
+const exhaustiveSet = new Set<string>();
 const nodeOwners = new Map<string, Set<string>>();
 const edgeOwners = new Map<string, Set<string>>();
 const nodeById = new Map<string, VisualNode>();
@@ -122,6 +130,7 @@ function publishGraph(): void {
 
 function clearInternalGraph(): void {
   expandedSet.clear();
+  exhaustiveSet.clear();
   nodeOwners.clear();
   edgeOwners.clear();
   nodeById.clear();
@@ -129,6 +138,7 @@ function clearInternalGraph(): void {
   setNodes([]);
   setEdges([]);
   setExpandedIds([]);
+  setExhaustiveIds([]);
   setSelectedEntity(null);
 }
 
@@ -220,17 +230,22 @@ export async function loadBootstrap(limit = 80): Promise<void> {
   }
 }
 
-export async function expandEntity(ref: EntityRef, limit?: number): Promise<boolean> {
+export async function expandEntity(ref: EntityRef, options: ExpandEntityOptions = {}): Promise<boolean> {
   const generation = graphGeneration;
   const sequence = ++expansionSequence;
   setLoadingExpansion(ref.id);
   setGraphError(null);
   try {
-    const expansionLimit = limit ?? (ref.type === 'album' ? 36 : ref.type === 'artist' ? 28 : 24);
-    const snapshot = await api.graph.neighborhood(ref.type, ref.id, expansionLimit);
+    const expansionLimit = options.limit ?? (ref.type === 'album' ? 36 : ref.type === 'artist' ? 28 : 24);
+    const exhaustive = options.exhaustive ?? false;
+    const snapshot = await api.graph.neighborhood(ref.type, ref.id, expansionLimit, exhaustive);
     if (generation !== graphGeneration) return false;
     mergeSnapshot(snapshot, 'expansion', ref.id);
     expandedSet.add(ref.id);
+    if (exhaustive) {
+      exhaustiveSet.add(ref.id);
+      setExhaustiveIds([...exhaustiveSet]);
+    }
     setExpandedIds([...expandedSet]);
     setSelectedEntity(ref);
     publishGraph();
@@ -289,12 +304,14 @@ export function collapseEntity(id: string): void {
   }
 
   expandedSet.delete(id);
+  exhaustiveSet.delete(id);
   const nestedExpandedIds = [...removedNodeIds].filter((nodeId) => expandedSet.has(nodeId));
   for (const nodeId of nestedExpandedIds) {
     collapseEntity(nodeId);
   }
 
   setExpandedIds([...expandedSet]);
+  setExhaustiveIds([...exhaustiveSet]);
   const selected = selectedEntity();
   if (selected && !nodeById.has(selected.id)) setSelectedEntity(null);
   publishGraph();

@@ -137,6 +137,143 @@ def test_lyrics_placeholder_is_treated_as_missing(beets_database: Path, tmp_path
     assert repository.track_lyrics(track["id"]) is None
 
 
+def test_exhaustive_genre_neighborhood_is_not_budgeted(
+    beets_database: Path, tmp_path: Path
+) -> None:
+    extra_artist_count = 183
+    with sqlite3.connect(beets_database) as conn:
+        for index in range(extra_artist_count):
+            artist = f"Extra {index:02d}"
+            conn.execute(
+                "INSERT INTO items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    100 + index,
+                    f"/tmp/extra-{index}.mp3".encode(),
+                    f"Extra Track {index:02d}",
+                    artist,
+                    artist,
+                    f"Extra Album {index:02d}",
+                    None,
+                    "Rock",
+                    "",
+                    2023,
+                    1,
+                    1,
+                    60.0,
+                    "MP3",
+                    320000,
+                    "",
+                ),
+            )
+        conn.commit()
+
+    index_path = tmp_path / "index.db"
+    build_index(beets_database, index_path)
+    repository = LibraryRepository(index_path)
+    rock = next(genre for genre in repository.list_genres(0, 20)[0] if genre["name"] == "Rock")
+
+    sampled = repository.graph_neighborhood("genre", rock["id"], 10)
+    exhaustive = repository.graph_neighborhood("genre", rock["id"], 10, exhaustive=True)
+
+    assert sampled is not None
+    assert exhaustive is not None
+    expected_artists = {
+        "Alpha",
+        "Beta",
+        *(f"Extra {index:02d}" for index in range(extra_artist_count)),
+    }
+    exhaustive_artists = {
+        node["label"] for node in exhaustive["nodes"] if node["type"] == "artist"
+    }
+    sampled_artists = {
+        node["label"] for node in sampled["nodes"] if node["type"] == "artist"
+    }
+    assert exhaustive_artists == expected_artists
+    assert len(sampled_artists) < len(exhaustive_artists)
+
+    exhaustive_albums = {
+        node["label"] for node in exhaustive["nodes"] if node["type"] == "album"
+    }
+    assert "Shared Compilation" in exhaustive_albums
+    assert "Solo Album" in exhaustive_albums
+    assert all(
+        f"Extra Album {index:02d}" in exhaustive_albums for index in range(extra_artist_count)
+    )
+    assert len(exhaustive_artists) == 185
+    assert len(exhaustive_albums) == 185
+    assert any(edge["type"] == "album-genre" for edge in exhaustive["edges"])
+
+
+def test_track_pagination_has_a_stable_unique_order(beets_database: Path, tmp_path: Path) -> None:
+    extra_track_count = 510
+    with sqlite3.connect(beets_database) as conn:
+        for index in range(extra_track_count):
+            conn.execute(
+                "INSERT INTO items VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    500 + index,
+                    f"/tmp/paging-{index}.mp3".encode(),
+                    "Same Song",
+                    "Paging Artist",
+                    "Paging Artist",
+                    "Paging Album",
+                    None,
+                    "Rock",
+                    "",
+                    2023,
+                    1,
+                    1,
+                    60.0,
+                    "MP3",
+                    320000,
+                    "",
+                ),
+            )
+        conn.commit()
+
+    index_path = tmp_path / "index.db"
+    build_index(beets_database, index_path)
+    repository = LibraryRepository(index_path)
+    rock = next(genre for genre in repository.list_genres(0, 20)[0] if genre["name"] == "Rock")
+
+    first, total = repository.list_tracks(0, 500, genre_id=rock["id"])
+    second, _ = repository.list_tracks(500, 500, genre_id=rock["id"])
+    paginated = [*first, *second]
+    paginated_ids = [track["id"] for track in paginated]
+    duplicate_title_ids = [track["id"] for track in paginated if track["title"] == "Same Song"]
+
+    assert total == extra_track_count + 4
+    assert len(paginated_ids) == total
+    assert len(set(paginated_ids)) == len(paginated_ids)
+    assert duplicate_title_ids == sorted(duplicate_title_ids)
+
+
+def test_exhaustive_album_neighborhood_includes_every_album_artist(
+    beets_database: Path, tmp_path: Path
+) -> None:
+    index_path = tmp_path / "index.db"
+    build_index(beets_database, index_path)
+    repository = LibraryRepository(index_path)
+    album = next(
+        album
+        for album in repository.list_albums(0, 10)[0]
+        if album["title"] == "Shared Compilation"
+    )
+
+    sampled = repository.graph_neighborhood("album", album["id"], 20)
+    exhaustive = repository.graph_neighborhood("album", album["id"], 20, exhaustive=True)
+
+    assert sampled is not None
+    assert exhaustive is not None
+    exhaustive_artists = {
+        node["label"] for node in exhaustive["nodes"] if node["type"] == "artist"
+    }
+    assert exhaustive_artists == {"Alpha", "Beta", "Various Artists"}
+    assert len(exhaustive_artists) > len(
+        {node["label"] for node in sampled["nodes"] if node["type"] == "artist"}
+    )
+
+
 def test_genre_identity_merges_spelling_variants() -> None:
     tags = split_tags("Hip-Hop", "hip hop")
     assert len(tags) == 2  # genre and style provenance are preserved

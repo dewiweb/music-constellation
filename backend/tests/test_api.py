@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.routes import albums, library, search, tracks
+from app.api.routes import albums, artists, genres, graph, library, search, tracks
 from app.config import API_PREFIX, BackendConfig
 from app.library.manager import LibraryManager
 from app.security import require_auth
@@ -16,7 +16,15 @@ def make_client(manager: LibraryManager) -> TestClient:
     app = FastAPI()
     app.state.config = manager.config
     app.state.library_manager = manager
-    for router in (albums.router, library.router, search.router, tracks.router):
+    for router in (
+        albums.router,
+        artists.router,
+        genres.router,
+        graph.router,
+        library.router,
+        search.router,
+        tracks.router,
+    ):
         app.include_router(router, prefix=API_PREFIX, dependencies=[Depends(require_auth)])
     return TestClient(app)
 
@@ -111,3 +119,35 @@ def test_stream_supports_ranges_with_media_token(
     artwork = client.get(f"{API_PREFIX}/albums/{album_id}/artwork?token=test-token")
     assert artwork.status_code == 200
     assert artwork.content.startswith(b"\xff\xd8")
+
+
+def test_graph_neighborhood_accepts_exhaustive_mode(
+    backend_config: BackendConfig, beets_database: Path, tmp_path: Path
+) -> None:
+    manager = LibraryManager(backend_config)
+    upload = tmp_path / "upload.db"
+    shutil.copy2(beets_database, upload)
+
+    import asyncio
+
+    asyncio.run(manager.install_upload(upload))
+    client = make_client(manager)
+
+    search = client.get(f"{API_PREFIX}/search?q=Rock", headers=auth())
+    assert search.status_code == 200, search.text
+    genre_id = search.json()["genres"][0]["id"]
+
+    sampled = client.get(
+        f"{API_PREFIX}/graph/neighborhood/genre/{genre_id}?limit=10",
+        headers=auth(),
+    )
+    exhaustive = client.get(
+        f"{API_PREFIX}/graph/neighborhood/genre/{genre_id}?limit=10&exhaustive=true",
+        headers=auth(),
+    )
+
+    assert sampled.status_code == 200, sampled.text
+    assert exhaustive.status_code == 200, exhaustive.text
+    assert any(node["type"] == "artist" for node in exhaustive.json()["nodes"])
+    assert any(node["type"] == "album" for node in exhaustive.json()["nodes"])
+    assert not any(node["type"] == "album" for node in sampled.json()["nodes"])

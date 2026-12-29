@@ -146,6 +146,12 @@ export function Inspector() {
     }
   }
 
+  function expandExhaustively(selection: EntityRef): void {
+    void expandEntity(selection, { exhaustive: true }).then((expanded) => {
+      if (expanded) focusGraphNode(selection.id);
+    });
+  }
+
   return (
     <aside class="inspector" aria-label="Détails de la sélection">
       <Show
@@ -199,6 +205,7 @@ export function Inspector() {
               <button
                 type="button"
                 class="ghost-button"
+                title="Révèle un échantillon progressif du voisinage, adapté à la navigation rapide."
                 disabled={graphStore.loadingExpansion() === selection().id}
                 onClick={() => toggleExpansion(selection())}
               >
@@ -207,6 +214,18 @@ export function Inspector() {
                   : graphStore.expandedIds().includes(selection().id)
                     ? 'Réduire'
                     : 'Étendre'}
+              </button>
+              <button
+                type="button"
+                class="ghost-button"
+                title="Affiche tous les voisins directs de ce nœud, sans échantillonnage. Peut produire un graphe très dense."
+                disabled={
+                  graphStore.loadingExpansion() === selection().id ||
+                  graphStore.exhaustiveIds().includes(selection().id)
+                }
+                onClick={() => expandExhaustively(selection())}
+              >
+                {graphStore.exhaustiveIds().includes(selection().id) ? 'Vue exhaustive' : 'Tout afficher'}
               </button>
             </div>
 

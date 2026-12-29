@@ -24,9 +24,10 @@ def graph_neighborhood(
     entity_type: Literal["genre", "artist", "album", "track"],
     entity_id: str,
     limit: int = Query(default=60, ge=10, le=200),
+    exhaustive: bool = Query(default=False),
     repository: LibraryRepository = Depends(get_repository),
 ) -> GraphSnapshot:
-    snapshot = repository.graph_neighborhood(entity_type, entity_id, limit)
+    snapshot = repository.graph_neighborhood(entity_type, entity_id, limit, exhaustive=exhaustive)
     if snapshot is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Entity not found")
     return GraphSnapshot(**snapshot)

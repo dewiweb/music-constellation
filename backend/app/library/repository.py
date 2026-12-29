@@ -134,9 +134,10 @@ class LibraryRepository:
     def list_artists(
         self,
         offset: int = 0,
-        limit: int = 100,
+        limit: int | None = 100,
         genre_id: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
+        sql_limit = limit if limit is not None else -1
         if genre_id:
             rows = self._rows(
                 """
@@ -146,7 +147,7 @@ class LibraryRepository:
                 ORDER BY ag.track_count DESC, a.normalized_name ASC
                 LIMIT ? OFFSET ?
                 """,
-                (genre_id, limit, offset),
+                (genre_id, sql_limit, offset),
             )
             total_row = self._row(
                 "SELECT COUNT(*) AS c FROM artist_genres WHERE genre_id=?", (genre_id,)
@@ -158,7 +159,7 @@ class LibraryRepository:
                 ORDER BY track_count DESC, normalized_name ASC
                 LIMIT ? OFFSET ?
                 """,
-                (limit, offset),
+                (sql_limit, offset),
             )
             total_row = self._row("SELECT COUNT(*) AS c FROM artists")
         return [self._artist(row) for row in rows], int(total_row["c"])  # type: ignore[index]
@@ -184,10 +185,11 @@ class LibraryRepository:
     def list_albums(
         self,
         offset: int = 0,
-        limit: int = 100,
+        limit: int | None = 100,
         artist_id: str | None = None,
         genre_id: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
+        sql_limit = limit if limit is not None else -1
         where: list[str] = []
         joins: list[str] = []
         params: list[Any] = []
@@ -211,7 +213,7 @@ class LibraryRepository:
                      albums.year DESC, albums.normalized_title ASC
             LIMIT ? OFFSET ?
             """,
-            (*params, limit, offset),
+            (*params, sql_limit, offset),
         )
         count_row = self._row(
             f"""
@@ -230,11 +232,12 @@ class LibraryRepository:
     def list_tracks(
         self,
         offset: int = 0,
-        limit: int = 100,
+        limit: int | None = 100,
         artist_id: str | None = None,
         album_id: str | None = None,
         genre_id: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
+        sql_limit = limit if limit is not None else -1
         where: list[str] = []
         joins: list[str] = []
         params: list[Any] = []
@@ -255,13 +258,15 @@ class LibraryRepository:
             """
             COALESCE(tracks.disc_number, 1),
             COALESCE(tracks.track_number, 999999),
-            tracks.normalized_title ASC
+            tracks.normalized_title ASC,
+            tracks.id ASC
             """
             if album_id
             else """
             CASE WHEN tracks.year IS NULL THEN 1 ELSE 0 END,
             tracks.year DESC,
-            tracks.normalized_title ASC
+            tracks.normalized_title ASC,
+            tracks.id ASC
             """
         )
         rows = self._rows(
@@ -272,7 +277,7 @@ class LibraryRepository:
             ORDER BY {order_sql}
             LIMIT ? OFFSET ?
             """,
-            (*params, limit, offset),
+            (*params, sql_limit, offset),
         )
         count_row = self._row(
             f"SELECT COUNT(DISTINCT tracks.id) AS c FROM tracks {join_sql} {where_sql}",
@@ -521,6 +526,7 @@ class LibraryRepository:
         entity_type: Literal["genre", "artist", "album", "track"],
         entity_id: str,
         limit: int = 60,
+        exhaustive: bool = False,
     ) -> dict[str, Any] | None:
         nodes: dict[str, dict[str, Any]] = {}
         edges: list[dict[str, Any]] = []
@@ -533,6 +539,14 @@ class LibraryRepository:
                 edges.append(
                     {"source": source, "target": target, "type": edge_type, "weight": weight}
                 )
+
+        def sql_limit(value: int) -> int:
+            return -1 if exhaustive else value
+
+        def remaining_limit() -> int | None:
+            if exhaustive:
+                return None
+            return max(1, limit - len(nodes))
 
         third = max(5, limit // 3)
 
@@ -551,16 +565,22 @@ class LibraryRepository:
                 ORDER BY e.weight DESC, e.shared_artists DESC
                 LIMIT ?
                 """,
-                (entity_id, entity_id, entity_id, third),
+                (entity_id, entity_id, entity_id, sql_limit(third)),
             )
             for row in related_rows:
                 add_node(self._node_from_genre(self._genre(row)))
                 add_edge(entity_id, row["id"], "genre-genre", row["weight"])
 
-            artists, _ = self.list_artists(0, max(1, limit - len(nodes)), genre_id=entity_id)
+            artists, _ = self.list_artists(0, remaining_limit(), genre_id=entity_id)
             for artist in artists:
                 add_node(self._node_from_artist(artist))
                 add_edge(entity_id, artist["id"], "genre-artist")
+
+            if exhaustive:
+                albums, _ = self.list_albums(0, None, genre_id=entity_id)
+                for album in albums:
+                    add_node(self._node_from_album(album))
+                    add_edge(album["id"], entity_id, "album-genre")
 
         elif entity_type == "artist":
             artist_entity = self.get_artist(entity_id)
@@ -575,26 +595,50 @@ class LibraryRepository:
                 WHERE ag.artist_id=?
                 ORDER BY affinity DESC LIMIT ?
                 """,
-                (entity_id, max(3, limit // 4)),
+                (entity_id, sql_limit(max(3, limit // 4))),
             )
             for row in genre_rows:
                 add_node(self._node_from_genre(self._genre(row)))
                 add_edge(row["id"], entity_id, "genre-artist")
 
-            albums, _ = self.list_albums(0, max(1, limit - len(nodes)), artist_id=entity_id)
+            albums, _ = self.list_albums(0, remaining_limit(), artist_id=entity_id)
             for album in albums:
                 add_node(self._node_from_album(album))
                 add_edge(entity_id, album["id"], "artist-album")
+
+            if exhaustive:
+                tracks, _ = self.list_tracks(0, None, artist_id=entity_id)
+                for track in tracks:
+                    add_node(self._node_from_track(track))
+                    add_edge(entity_id, track["id"], "artist-track")
+                    album_id = track.get("album_id")
+                    if album_id and str(album_id) in nodes:
+                        add_edge(str(album_id), track["id"], "album-track")
 
         elif entity_type == "album":
             album_entity = self.get_album(entity_id)
             if album_entity is None:
                 return None
             add_node(self._node_from_album(album_entity))
-            owner = self.get_artist(str(album_entity["artist_id"]))
-            if owner:
-                add_node(self._node_from_artist(owner))
-                add_edge(owner["id"], entity_id, "artist-album")
+            if exhaustive:
+                artist_rows = self._rows(
+                    """
+                    SELECT a.*, aa.track_count AS affinity FROM album_artists aa
+                    JOIN artists a ON a.id=aa.artist_id
+                    WHERE aa.album_id=?
+                    ORDER BY affinity DESC, a.normalized_name ASC
+                    """,
+                    (entity_id,),
+                )
+                for row in artist_rows:
+                    artist = self._artist(row)
+                    add_node(self._node_from_artist(artist))
+                    add_edge(artist["id"], entity_id, "artist-album")
+            else:
+                owner = self.get_artist(str(album_entity["artist_id"]))
+                if owner:
+                    add_node(self._node_from_artist(owner))
+                    add_edge(owner["id"], entity_id, "artist-album")
 
             genre_rows = self._rows(
                 """
@@ -603,16 +647,20 @@ class LibraryRepository:
                 WHERE ag.album_id=?
                 ORDER BY affinity DESC LIMIT ?
                 """,
-                (entity_id, max(2, limit // 6)),
+                (entity_id, sql_limit(max(2, limit // 6))),
             )
             for row in genre_rows:
                 add_node(self._node_from_genre(self._genre(row)))
                 add_edge(entity_id, row["id"], "album-genre")
 
-            tracks, _ = self.list_tracks(0, max(1, limit - len(nodes)), album_id=entity_id)
+            tracks, _ = self.list_tracks(0, remaining_limit(), album_id=entity_id)
             for track in tracks:
                 add_node(self._node_from_track(track))
                 add_edge(entity_id, track["id"], "album-track")
+                if exhaustive:
+                    track_artist_id = str(track["artist_id"])
+                    if track_artist_id in nodes:
+                        add_edge(track_artist_id, track["id"], "artist-track")
 
         elif entity_type == "track":
             track_entity = self.get_track(entity_id)
@@ -632,12 +680,15 @@ class LibraryRepository:
                 add_edge(str(track_artist["id"]), entity_id, "artist-track")
             if track_artist and album_id and str(album_id) in nodes:
                 add_edge(str(track_artist["id"]), str(album_id), "artist-album")
-            for genre_id in track_entity.get("genre_ids", [])[:third]:
-                genre = self.get_genre(str(genre_id))
+            genre_ids = [str(genre_id) for genre_id in track_entity.get("genre_ids", [])]
+            if not exhaustive:
+                genre_ids = genre_ids[:third]
+            for genre_id in genre_ids:
+                genre = self.get_genre(genre_id)
                 if genre:
                     add_node(self._node_from_genre(genre))
                     if track_artist:
-                        add_edge(str(genre_id), str(track_artist["id"]), "genre-artist")
+                        add_edge(genre_id, str(track_artist["id"]), "genre-artist")
         else:
             return None
 

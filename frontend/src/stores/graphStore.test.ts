@@ -128,6 +128,22 @@ describe('graphStore progressive ownership', () => {
     expect(graphStore.edges()).toHaveLength(1);
   });
 
+  it('requests and tracks an exhaustive expansion explicitly', async () => {
+    await loadBootstrap();
+    flush();
+
+    const expanded = await expandEntity({ type: 'genre', id: 'g1', label: 'G1' }, { exhaustive: true });
+    flush();
+
+    expect(expanded).toBe(true);
+    expect(mocks.neighborhood).toHaveBeenLastCalledWith('genre', 'g1', 24, true);
+    expect(graphStore.exhaustiveIds()).toContain('g1');
+
+    collapseEntity('g1');
+    flush();
+    expect(graphStore.exhaustiveIds()).not.toContain('g1');
+  });
+
   it('discards an expansion superseded by a graph reset', async () => {
     let resolveNeighborhood: ((value: GraphSnapshot) => void) | undefined;
     mocks.neighborhood.mockImplementationOnce(

@@ -388,10 +388,13 @@ export const api = {
   graph: {
     bootstrap: async (limit = 80) =>
       normalizeGraph(await request<WireGraphSnapshot>(`/graph/bootstrap${queryString({ limit })}`)),
-    neighborhood: async (entityType: EntityType, entityId: string, limit = 24) => {
+    neighborhood: async (entityType: EntityType, entityId: string, limit = 24, exhaustive = false) => {
       return normalizeGraph(
         await request<WireGraphSnapshot>(
-          `/graph/neighborhood/${entityType}/${encodeURIComponent(entityId)}${queryString({ limit: Math.max(10, limit) })}`,
+          `/graph/neighborhood/${entityType}/${encodeURIComponent(entityId)}${queryString({
+            limit: Math.max(10, limit),
+            exhaustive: exhaustive ? true : undefined,
+          })}`,
         ),
       );
     },
