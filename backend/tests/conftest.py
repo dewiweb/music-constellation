@@ -14,10 +14,12 @@ def create_beets_database(path: Path, music_dir: Path) -> None:
     audio1 = music_dir / "alpha-one.mp3"
     audio2 = music_dir / "beta-one.mp3"
     audio3 = music_dir / "alpha-single.flac"
+    audio4 = music_dir / "alpha-orphan.mp3"
     cover = music_dir / "cover.jpg"
     audio1.write_bytes(b"a" * 1024)
     audio2.write_bytes(b"b" * 2048)
     audio3.write_bytes(b"c" * 4096)
+    audio4.write_bytes(b"d" * 1024)
     cover.write_bytes(b"\xff\xd8fakejpeg\xff\xd9")
 
     conn = sqlite3.connect(path)
@@ -116,6 +118,24 @@ def create_beets_database(path: Path, music_dir: Path) -> None:
                 300.0,
                 "FLAC",
                 900000,
+                "",
+            ),
+            (
+                4,
+                bytes(audio4),
+                "Alpha Orphan",
+                "Alpha",
+                "Alpha",
+                "",
+                None,
+                "Rock",
+                "",
+                2022,
+                None,
+                None,
+                150.0,
+                "MP3",
+                320000,
                 "",
             ),
         ],

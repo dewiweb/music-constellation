@@ -40,6 +40,7 @@ def test_api_upload_valid_then_invalid_is_atomic(
     empty = client.get(f"{API_PREFIX}/library/status", headers=auth())
     assert empty.status_code == 200
     assert empty.json()["state"] == "empty"
+    assert "sourcePath" not in empty.json()
 
     with open(beets_database, "rb") as handle:
         response = client.post(
@@ -49,7 +50,7 @@ def test_api_upload_valid_then_invalid_is_atomic(
         )
     assert response.status_code == 200, response.text
     assert response.json()["state"] == "ready"
-    assert response.json()["stats"]["trackCount"] == 3
+    assert response.json()["stats"]["trackCount"] == 4
 
     invalid = tmp_path / "bad.db"
     invalid.write_text("not sqlite")
@@ -63,7 +64,7 @@ def test_api_upload_valid_then_invalid_is_atomic(
 
     status = client.get(f"{API_PREFIX}/library/status", headers=auth())
     assert status.json()["state"] == "ready"
-    assert status.json()["stats"]["trackCount"] == 3
+    assert status.json()["stats"]["trackCount"] == 4
 
 
 def test_stream_supports_ranges_with_media_token(
@@ -93,6 +94,10 @@ def test_stream_supports_ranges_with_media_token(
     assert album_search.status_code == 200, album_search.text
     assert album_search.json()["albums"]
     assert album_search.json()["tracks"]
+
+    lyrics = client.get(f"{API_PREFIX}/tracks/{track_id}/lyrics", headers=auth())
+    assert lyrics.status_code == 200
+    assert lyrics.json()["lyrics"] == "[00:01.00] hello"
 
     response = client.get(
         f"{API_PREFIX}/tracks/{track_id}/stream?token=test-token",

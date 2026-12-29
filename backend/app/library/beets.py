@@ -72,18 +72,18 @@ def file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
 def validate_beets_database(path: Path) -> None:
     """Validate that *path* is a readable SQLite database with the beets schema."""
     if not path.exists():
-        raise BeetsValidationError(f"Database file does not exist: {path}")
+        raise BeetsValidationError(f"Fichier de base de données introuvable : {path}")
     if not path.is_file():
-        raise BeetsValidationError(f"Database path is not a file: {path}")
+        raise BeetsValidationError(f"Le chemin de base de données n’est pas un fichier : {path}")
     if path.stat().st_size < 100:
-        raise BeetsValidationError("File is too small to be a SQLite database")
+        raise BeetsValidationError("Fichier trop petit pour être une base SQLite")
 
     try:
         with open(path, "rb") as handle:
             if handle.read(16) != SQLITE_HEADER:
-                raise BeetsValidationError("File is not a SQLite database")
+                raise BeetsValidationError("Le fichier n’est pas une base SQLite")
     except OSError as exc:
-        raise BeetsValidationError(f"Cannot read database file: {exc}") from exc
+        raise BeetsValidationError(f"Lecture du fichier de base impossible : {exc}") from exc
 
     try:
         with closing(connect_readonly(path)) as conn:
@@ -92,7 +92,9 @@ def validate_beets_database(path: Path) -> None:
                 for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
             }
             if "items" not in tables or "albums" not in tables:
-                raise BeetsValidationError("SQLite file does not contain beets items/albums tables")
+                raise BeetsValidationError(
+                    "Le fichier SQLite ne contient pas les tables beets items/albums"
+                )
 
             item_columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(items)")}
             album_columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(albums)")}
@@ -101,10 +103,10 @@ def validate_beets_database(path: Path) -> None:
             if missing_items or missing_albums:
                 parts: list[str] = []
                 if missing_items:
-                    parts.append("items missing " + ", ".join(missing_items))
+                    parts.append("colonnes items manquantes : " + ", ".join(missing_items))
                 if missing_albums:
-                    parts.append("albums missing " + ", ".join(missing_albums))
-                raise BeetsValidationError("Unsupported beets schema: " + "; ".join(parts))
+                    parts.append("colonnes albums manquantes : " + ", ".join(missing_albums))
+                raise BeetsValidationError("Schéma beets non pris en charge : " + "; ".join(parts))
 
             # Force SQLite to read the schema and at least one row/page. SELECT 1 alone is
             # not a validation because it never touches the database file.
@@ -113,7 +115,7 @@ def validate_beets_database(path: Path) -> None:
     except sqlite3.Error as exc:
         if isinstance(exc, BeetsValidationError):
             raise
-        raise BeetsValidationError(f"Cannot read SQLite database: {exc}") from exc
+        raise BeetsValidationError(f"Lecture de la base SQLite impossible : {exc}") from exc
 
 
 def clean_text(value: Any, default: str = "") -> str:
@@ -131,6 +133,31 @@ def normalize_text(value: str) -> str:
     """Unicode-insensitive but punctuation-preserving normalization."""
     normalized = unicodedata.normalize("NFKC", value).casefold()
     return _WHITESPACE_RE.sub(" ", normalized).strip()
+
+
+def search_text(value: str) -> str:
+    """Accent/punctuation-insensitive key used only for search matching.
+
+    Entity identity intentionally keeps punctuation so similarly named artists do not
+    merge. Search, however, should understand the way people type metadata: accents are
+    folded, apostrophes disappear and other punctuation separates words.
+    """
+    decomposed = unicodedata.normalize("NFKD", value).casefold()
+    output: list[str] = []
+    pending_space = False
+    for character in decomposed:
+        if unicodedata.combining(character):
+            continue
+        if character in {"'", "’", "‘", "`", "´"}:
+            continue
+        if character.isalnum():
+            if pending_space and output:
+                output.append(" ")
+            output.append(character)
+            pending_space = False
+        else:
+            pending_space = True
+    return "".join(output).strip()
 
 
 def stable_id(prefix: str, value: str) -> str:
@@ -156,7 +183,10 @@ def split_tags(*values: Any) -> list[tuple[str, str, str]]:
             display = clean_text(part)
             if not display:
                 continue
-            normalized = normalize_text(display)
+            # Genre spelling variants (Hip Hop/Hip-Hop, R&B/RnB) are presentation
+            # differences, not distinct musical genres. Identity therefore uses the same
+            # accent/punctuation-insensitive alphabet as search, with spaces compacted.
+            normalized = search_text(display).replace(" ", "")
             key = (normalized, source)
             if normalized and key not in seen:
                 seen.add(key)

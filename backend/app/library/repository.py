@@ -6,9 +6,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from app.library.beets import connect_readonly, normalize_text
-
-SortOrder = Literal["asc", "desc"]
+from app.library.beets import connect_readonly, search_text
 
 
 def _escape_like(value: str) -> str:
@@ -71,6 +69,12 @@ class LibraryRepository:
         }
 
     @staticmethod
+    def _lyrics_available(value: Any) -> bool:
+        if not value:
+            return False
+        return str(value).strip().casefold() not in {"no lyrics found", "no lyrics found."}
+
+    @staticmethod
     def _track(row: sqlite3.Row) -> dict[str, Any]:
         return {
             "id": row["id"],
@@ -85,6 +89,7 @@ class LibraryRepository:
             "disc_number": row["disc_number"],
             "format": row["format"],
             "bitrate": row["bitrate"],
+            "lyrics_available": LibraryRepository._lyrics_available(row["lyrics"]),
         }
 
     def stats(self) -> dict[str, int]:
@@ -246,14 +251,25 @@ class LibraryRepository:
 
         where_sql = "WHERE " + " AND ".join(where) if where else ""
         join_sql = "\n".join(joins)
+        order_sql = (
+            """
+            COALESCE(tracks.disc_number, 1),
+            COALESCE(tracks.track_number, 999999),
+            tracks.normalized_title ASC
+            """
+            if album_id
+            else """
+            CASE WHEN tracks.year IS NULL THEN 1 ELSE 0 END,
+            tracks.year DESC,
+            tracks.normalized_title ASC
+            """
+        )
         rows = self._rows(
             f"""
             SELECT DISTINCT tracks.* FROM tracks
             {join_sql}
             {where_sql}
-            ORDER BY COALESCE(tracks.disc_number, 1),
-                     COALESCE(tracks.track_number, 999999),
-                     tracks.normalized_title ASC
+            ORDER BY {order_sql}
             LIMIT ? OFFSET ?
             """,
             (*params, limit, offset),
@@ -282,50 +298,138 @@ class LibraryRepository:
             {
                 "genre_ids": [row2["id"] for row2 in genre_rows],
                 "genre_names": [row2["name"] for row2 in genre_rows],
-                "lyrics_available": bool(row["lyrics"]),
+                "lyrics_available": LibraryRepository._lyrics_available(row["lyrics"]),
             }
         )
         return result
 
     def search(self, query: str, limit_per_type: int = 8) -> dict[str, Any]:
-        normalized = normalize_text(query)
+        normalized = search_text(query)
         if not normalized:
             return {"query": query, "genres": [], "artists": [], "albums": [], "tracks": []}
-        pattern = f"%{_escape_like(normalized)}%"
-        parameters = (pattern, limit_per_type)
+        escaped = _escape_like(normalized)
+        pattern = f"%{escaped}%"
+        compact = normalized.replace(" ", "")
+        compact_pattern = f"%{escaped.replace(' ', '')}%"
+        prefix_pattern = f"{escaped}%"
 
         genres = self._rows(
             """
-            SELECT * FROM genres WHERE normalized_name LIKE ? ESCAPE '\\'
-            ORDER BY track_count DESC LIMIT ?
+            SELECT * FROM genres
+            WHERE search_name LIKE ? ESCAPE '\\'
+               OR replace(search_name, ' ', '') LIKE ? ESCAPE '\\'
+            ORDER BY CASE
+                WHEN search_name = ? OR replace(search_name, ' ', '') = ? THEN 0
+                WHEN search_name LIKE ? ESCAPE '\\' THEN 1
+                ELSE 2
+            END, track_count DESC LIMIT ?
             """,
-            parameters,
+            (pattern, compact_pattern, normalized, compact, prefix_pattern, limit_per_type),
         )
         artists = self._rows(
             """
-            SELECT * FROM artists WHERE normalized_name LIKE ? ESCAPE '\\'
-            ORDER BY track_count DESC LIMIT ?
+            SELECT * FROM artists
+            WHERE search_name LIKE ? ESCAPE '\\'
+               OR replace(search_name, ' ', '') LIKE ? ESCAPE '\\'
+            ORDER BY CASE
+                WHEN search_name = ? OR replace(search_name, ' ', '') = ? THEN 0
+                WHEN search_name LIKE ? ESCAPE '\\' THEN 1
+                ELSE 2
+            END, track_count DESC LIMIT ?
             """,
-            parameters,
+            (pattern, compact_pattern, normalized, compact, prefix_pattern, limit_per_type),
         )
         albums = self._rows(
             """
             SELECT * FROM albums
-            WHERE normalized_title LIKE ? ESCAPE '\\' OR normalized_artist_name LIKE ? ESCAPE '\\'
-            ORDER BY track_count DESC LIMIT ?
+            WHERE search_title LIKE ? ESCAPE '\\'
+               OR replace(search_title, ' ', '') LIKE ? ESCAPE '\\'
+               OR search_artist_name LIKE ? ESCAPE '\\'
+               OR replace(search_artist_name, ' ', '') LIKE ? ESCAPE '\\'
+            ORDER BY CASE
+                WHEN search_title = ? OR search_artist_name = ?
+                  OR replace(search_title, ' ', '') = ?
+                  OR replace(search_artist_name, ' ', '') = ? THEN 0
+                WHEN search_title LIKE ? ESCAPE '\\' OR search_artist_name LIKE ? ESCAPE '\\' THEN 1
+                ELSE 2
+            END, track_count DESC LIMIT ?
             """,
-            (pattern, pattern, limit_per_type),
+            (
+                pattern,
+                compact_pattern,
+                pattern,
+                compact_pattern,
+                normalized,
+                normalized,
+                compact,
+                compact,
+                prefix_pattern,
+                prefix_pattern,
+                limit_per_type,
+            ),
         )
         tracks = self._rows(
             """
             SELECT * FROM tracks
-            WHERE normalized_title LIKE ? ESCAPE '\\'
-               OR normalized_artist_name LIKE ? ESCAPE '\\'
-               OR normalized_album_title LIKE ? ESCAPE '\\'
-            ORDER BY year DESC, normalized_title ASC LIMIT ?
+            WHERE search_title LIKE ? ESCAPE '\\'
+               OR replace(search_title, ' ', '') LIKE ? ESCAPE '\\'
+               OR search_artist_name LIKE ? ESCAPE '\\'
+               OR replace(search_artist_name, ' ', '') LIKE ? ESCAPE '\\'
+               OR search_album_title LIKE ? ESCAPE '\\'
+               OR replace(search_album_title, ' ', '') LIKE ? ESCAPE '\\'
+            ORDER BY CASE
+                WHEN search_title = ? OR search_artist_name = ? OR search_album_title = ?
+                  OR replace(search_title, ' ', '') = ?
+                  OR replace(search_artist_name, ' ', '') = ?
+                  OR replace(search_album_title, ' ', '') = ? THEN 0
+                WHEN search_title LIKE ? ESCAPE '\\'
+                  OR search_artist_name LIKE ? ESCAPE '\\'
+                  OR search_album_title LIKE ? ESCAPE '\\' THEN 1
+                ELSE 2
+            END, year DESC, normalized_title ASC LIMIT ?
             """,
-            (pattern, pattern, pattern, limit_per_type),
+            (
+                pattern,
+                compact_pattern,
+                pattern,
+                compact_pattern,
+                pattern,
+                compact_pattern,
+                normalized,
+                normalized,
+                normalized,
+                compact,
+                compact,
+                compact,
+                prefix_pattern,
+                prefix_pattern,
+                prefix_pattern,
+                limit_per_type,
+            ),
         )
+
+        tokens = [token for token in normalized.split() if token]
+        if not tracks and len(tokens) > 1:
+            # People often search with fragments from several fields, such as
+            # “single alpha” or “christine wampas”. Require every token somewhere in the
+            # normalized track/title/artist/album document instead of requiring the whole
+            # query to be contiguous in a single field.
+            document_sql = (
+                "tracks.search_title || ' ' || tracks.search_artist_name || ' ' || "
+                "COALESCE(tracks.search_album_title, '')"
+            )
+            token_where = " AND ".join(f"instr({document_sql}, ?) > 0" for _ in tokens)
+            tracks = self._rows(
+                f"""
+                SELECT tracks.* FROM tracks
+                WHERE {token_where}
+                ORDER BY CASE WHEN tracks.year IS NULL THEN 1 ELSE 0 END,
+                         tracks.year DESC, tracks.normalized_title ASC
+                LIMIT ?
+                """,
+                (*tokens, limit_per_type),
+            )
+
         return {
             "query": query,
             "genres": [self._genre(row) for row in genres],
@@ -453,7 +557,7 @@ class LibraryRepository:
                 add_node(self._node_from_genre(self._genre(row)))
                 add_edge(entity_id, row["id"], "genre-genre", row["weight"])
 
-            artists, _ = self.list_artists(0, third, genre_id=entity_id)
+            artists, _ = self.list_artists(0, max(1, limit - len(nodes)), genre_id=entity_id)
             for artist in artists:
                 add_node(self._node_from_artist(artist))
                 add_edge(entity_id, artist["id"], "genre-artist")
@@ -471,13 +575,13 @@ class LibraryRepository:
                 WHERE ag.artist_id=?
                 ORDER BY affinity DESC LIMIT ?
                 """,
-                (entity_id, third),
+                (entity_id, max(3, limit // 4)),
             )
             for row in genre_rows:
                 add_node(self._node_from_genre(self._genre(row)))
                 add_edge(row["id"], entity_id, "genre-artist")
 
-            albums, _ = self.list_albums(0, third, artist_id=entity_id)
+            albums, _ = self.list_albums(0, max(1, limit - len(nodes)), artist_id=entity_id)
             for album in albums:
                 add_node(self._node_from_album(album))
                 add_edge(entity_id, album["id"], "artist-album")
@@ -499,13 +603,13 @@ class LibraryRepository:
                 WHERE ag.album_id=?
                 ORDER BY affinity DESC LIMIT ?
                 """,
-                (entity_id, third),
+                (entity_id, max(2, limit // 6)),
             )
             for row in genre_rows:
                 add_node(self._node_from_genre(self._genre(row)))
                 add_edge(entity_id, row["id"], "album-genre")
 
-            tracks, _ = self.list_tracks(0, third, album_id=entity_id)
+            tracks, _ = self.list_tracks(0, max(1, limit - len(nodes)), album_id=entity_id)
             for track in tracks:
                 add_node(self._node_from_track(track))
                 add_edge(entity_id, track["id"], "album-track")
@@ -524,6 +628,8 @@ class LibraryRepository:
                 if track_album:
                     add_node(self._node_from_album(track_album))
                     add_edge(str(album_id), entity_id, "album-track")
+            if track_artist:
+                add_edge(str(track_artist["id"]), entity_id, "artist-track")
             if track_artist and album_id and str(album_id) in nodes:
                 add_edge(str(track_artist["id"]), str(album_id), "artist-album")
             for genre_id in track_entity.get("genre_ids", [])[:third]:
@@ -573,5 +679,7 @@ class LibraryRepository:
     def track_lyrics(self, track_id: str) -> str | None:
         row = self._row("SELECT lyrics FROM tracks WHERE id=?", (track_id,))
         if row is None or not row["lyrics"]:
+            return None
+        if not self._lyrics_available(row["lyrics"]):
             return None
         return str(row["lyrics"])

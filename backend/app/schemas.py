@@ -41,7 +41,6 @@ class LibraryStats(CamelModel):
 
 class LibraryStatus(CamelModel):
     state: Literal["empty", "indexing", "ready", "error"]
-    source_path: str | None = None
     stats: LibraryStats | None = None
     error: str | None = None
     schema_version: int | None = None
@@ -90,12 +89,12 @@ class TrackSummary(CamelModel):
     disc_number: int | None
     format: str | None
     bitrate: int | None
+    lyrics_available: bool = False
 
 
 class TrackDetail(TrackSummary):
     genre_ids: list[str] = Field(default_factory=list)
     genre_names: list[str] = Field(default_factory=list)
-    lyrics_available: bool = False
 
 
 class SearchResults(CamelModel):
@@ -126,7 +125,14 @@ class GraphNode(CamelModel):
 class GraphEdge(CamelModel):
     source: str
     target: str
-    type: Literal["genre-genre", "genre-artist", "artist-album", "album-track", "album-genre"]
+    type: Literal[
+        "genre-genre",
+        "genre-artist",
+        "artist-album",
+        "album-track",
+        "album-genre",
+        "artist-track",
+    ]
     weight: float | None = None
 
 
@@ -134,7 +140,3 @@ class GraphSnapshot(CamelModel):
     center: str | None = None
     nodes: list[GraphNode]
     edges: list[GraphEdge]
-
-
-class ErrorResponse(CamelModel):
-    detail: str

@@ -27,7 +27,7 @@ def test_install_upload_replaces_database_and_invalid_upload_rolls_back(
     run(manager.install_upload(upload))
     assert manager.state == "ready"
     assert manager.status().stats is not None
-    assert manager.status().stats.track_count == 3
+    assert manager.status().stats.track_count == 4
     original_hash = file_sha256(backend_config.library_path)
 
     invalid = tmp_path / "invalid.db"

@@ -24,6 +24,7 @@ from app.library.beets import (
     normalize_text,
     optional_float,
     optional_int,
+    search_text,
     split_tags,
     stable_id,
     validate_beets_database,
@@ -57,6 +58,7 @@ def _schema() -> str:
     CREATE TABLE genres (
         id TEXT PRIMARY KEY,
         normalized_name TEXT NOT NULL UNIQUE,
+        search_name TEXT NOT NULL,
         name TEXT NOT NULL,
         sources TEXT NOT NULL,
         track_count INTEGER NOT NULL,
@@ -67,6 +69,7 @@ def _schema() -> str:
     CREATE TABLE artists (
         id TEXT PRIMARY KEY,
         normalized_name TEXT NOT NULL UNIQUE,
+        search_name TEXT NOT NULL,
         name TEXT NOT NULL,
         track_count INTEGER NOT NULL,
         album_count INTEGER NOT NULL
@@ -77,9 +80,11 @@ def _schema() -> str:
         source_album_id INTEGER,
         title TEXT NOT NULL,
         normalized_title TEXT NOT NULL,
+        search_title TEXT NOT NULL,
         artist_id TEXT NOT NULL,
         artist_name TEXT NOT NULL,
         normalized_artist_name TEXT NOT NULL,
+        search_artist_name TEXT NOT NULL,
         year INTEGER,
         compilation INTEGER NOT NULL,
         artpath BLOB,
@@ -92,12 +97,15 @@ def _schema() -> str:
         item_id INTEGER NOT NULL UNIQUE,
         title TEXT NOT NULL,
         normalized_title TEXT NOT NULL,
+        search_title TEXT NOT NULL,
         artist_id TEXT NOT NULL,
         artist_name TEXT NOT NULL,
         normalized_artist_name TEXT NOT NULL,
+        search_artist_name TEXT NOT NULL,
         album_id TEXT,
         album_title TEXT,
         normalized_album_title TEXT,
+        search_album_title TEXT,
         path BLOB NOT NULL,
         duration REAL,
         year INTEGER,
@@ -194,6 +202,10 @@ def _most_common(counter: Counter[str], fallback: str) -> str:
     if not counter:
         return fallback
     return counter.most_common(1)[0][0]
+
+
+def _existing_file(path: bytes | None) -> bytes | None:
+    return path if path and os.path.isfile(path) else None
 
 
 def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
@@ -312,7 +324,7 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
                             "owner_record": owner,
                             "year": optional_int(canonical_album["year"]),
                             "compilation": compilation,
-                            "artpath": bytes_path(canonical_album["artpath"]),
+                            "artpath": _existing_file(bytes_path(canonical_album["artpath"])),
                             "track_count": 0,
                             "synthetic": False,
                         }
@@ -381,12 +393,15 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
                         item_id,
                         title,
                         normalize_text(title),
+                        search_text(title),
                         track_artist_id,
                         track_artist_name,
                         normalize_text(track_artist_name),
+                        search_text(track_artist_name),
                         album_id,
                         album_title,
                         normalize_text(album_title or ""),
+                        search_text(album_title or ""),
                         bytes_path(item["path"]) or b"",
                         optional_float(item["length"]),
                         optional_int(item["year"]),
@@ -401,10 +416,11 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
             target.executemany(
                 """
                 INSERT INTO tracks (
-                    id, item_id, title, normalized_title, artist_id, artist_name,
-                    normalized_artist_name, album_id, album_title, normalized_album_title,
-                    path, duration, year, track_number, disc_number, format, bitrate, lyrics
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    id, item_id, title, normalized_title, search_title, artist_id, artist_name,
+                    normalized_artist_name, search_artist_name, album_id, album_title,
+                    normalized_album_title, search_album_title, path, duration, year,
+                    track_number, disc_number, format, bitrate, lyrics
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 track_rows,
             )
@@ -412,6 +428,19 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
                 "INSERT INTO track_genres(track_id, genre_id) VALUES (?, ?)",
                 sorted(track_genre_pairs),
             )
+
+            # album_artists represents both performers and the canonical album owner.
+            # Without the owner relation, a compilation could report an album count for
+            # “Various Artists” while the album endpoint returned no album for that artist.
+            for album_record in albums.values():
+                owner_relation_key = (
+                    str(album_record["id"]),
+                    str(album_record["owner_record"]["id"]),
+                )
+                album_artist_counts[owner_relation_key] = max(
+                    album_artist_counts.get(owner_relation_key, 0),
+                    int(album_record["track_count"]),
+                )
 
             artist_rows = []
             artist_id_to_row_id: dict[str, str] = {}
@@ -421,6 +450,7 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
                     (
                         record["id"],
                         record["normalized"],
+                        search_text(name),
                         name,
                         record["track_count"],
                         len(record["albums"]),
@@ -429,8 +459,10 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
                 artist_id_to_row_id[str(record["id"])] = name
             target.executemany(
                 """
-                INSERT INTO artists(id, normalized_name, name, track_count, album_count)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO artists(
+                    id, normalized_name, search_name, name, track_count, album_count
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 artist_rows,
             )
@@ -442,6 +474,7 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
                     (
                         record["id"],
                         record["normalized"],
+                        search_text(name),
                         name,
                         ",".join(sorted(record["sources"])),
                         record["track_count"],
@@ -452,8 +485,9 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
             target.executemany(
                 """
                 INSERT INTO genres(
-                    id, normalized_name, name, sources, track_count, artist_count, album_count
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    id, normalized_name, search_name, name, sources, track_count,
+                    artist_count, album_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 genre_rows,
             )
@@ -468,9 +502,11 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
                         record["source_album_id"],
                         record["title"],
                         record["normalized_title"],
+                        search_text(str(record["title"])),
                         owner_id,
                         owner_name,
                         normalize_text(owner_name),
+                        search_text(owner_name),
                         record["year"],
                         int(bool(record["compilation"])),
                         record["artpath"],
@@ -481,9 +517,10 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
             target.executemany(
                 """
                 INSERT INTO albums(
-                    id, source_album_id, title, normalized_title, artist_id, artist_name,
-                    normalized_artist_name, year, compilation, artpath, track_count, synthetic
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    id, source_album_id, title, normalized_title, search_title, artist_id,
+                    artist_name, normalized_artist_name, search_artist_name, year, compilation,
+                    artpath, track_count, synthetic
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 album_rows_insert,
             )
@@ -554,7 +591,7 @@ def build_index(source_path: Path, index_path: Path) -> dict[str, str]:
                 sorted(selected),
             )
 
-            canonical_count = sum(1 for row in album_rows_insert if row[11] == 0)
+            canonical_count = sum(1 for row in album_rows_insert if row[13] == 0)
             synthetic_count = len(album_rows_insert) - canonical_count
             meta_values = {
                 "schema_version": str(INDEX_SCHEMA_VERSION),

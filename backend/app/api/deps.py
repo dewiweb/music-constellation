@@ -19,7 +19,7 @@ def get_repository(request: Request) -> LibraryRepository:
         raise HTTPException(status.HTTP_409_CONFLICT, "Library is being indexed")
     if manager.state == "error":
         raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR, manager._error or "Library error"
+            status.HTTP_500_INTERNAL_SERVER_ERROR, manager.error or "Library error"
         )
     if not manager.ready:
         raise HTTPException(status.HTTP_409_CONFLICT, "No beets library is loaded")

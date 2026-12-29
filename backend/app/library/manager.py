@@ -37,6 +37,10 @@ class LibraryManager:
     def ready(self) -> bool:
         return self._state == "ready"
 
+    @property
+    def error(self) -> str | None:
+        return self._error
+
     def _ensure_index(self) -> dict[str, str]:
         library = self.config.library_path
         if not library.exists():
@@ -94,7 +98,7 @@ class LibraryManager:
             return None
         backup_dir = self.config.data_dir / "backups"
         backup_dir.mkdir(parents=True, exist_ok=True)
-        backup = backup_dir / f"library-{time.strftime('%Y%m%d-%H%M%S')}.db"
+        backup = backup_dir / f"library-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns()}.db"
         shutil.copy2(source, backup)
 
         backups = sorted(backup_dir.glob("library-*.db"), key=lambda path: path.stat().st_mtime)
@@ -160,9 +164,6 @@ class LibraryManager:
 
         return LibraryStatus(
             state=self._state,
-            source_path=(
-                str(self.config.library_path) if self.config.library_path.exists() else None
-            ),
             stats=stats,
             error=self._error,
             schema_version=(
