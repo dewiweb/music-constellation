@@ -4,6 +4,19 @@ All notable changes to Music Constellation will be documented in this file.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-29
+
+### Added
+- Explicit exhaustive neighborhood expansion in the inspector: progressive expansion remains the lightweight default, while "Tout afficher" loads every direct neighbor without sampling
+- API support for exhaustive graph neighborhoods across genres, artists, albums and tracks
+
+### Fixed
+- Entity playback queues are no longer truncated to the first 200 tracks; all result pages are fetched with bounded concurrency
+- Track pagination now has a stable unique ordering, preventing duplicate or missing tracks across pages
+- Shuffle playback now uses a complete random permutation instead of repeatedly drawing random tracks, and previous/next navigation follows that permutation
+- Queue additions and removals preserve shuffle coverage, and repeat/end-of-queue behavior is covered by tests
+- The shuffle control now has an explicit icon, tooltip and pressed state
+
 ## [3.0.0] - 2026-12-29
 
 ### Breaking changes

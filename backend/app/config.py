@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 APP_NAME = "Music Constellation"
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.1.0"
 API_PREFIX = "/api/v3"
 INDEX_SCHEMA_VERSION = 8
 DEFAULT_PORT = 8001

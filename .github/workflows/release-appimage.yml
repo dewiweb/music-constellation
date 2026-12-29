@@ -7,7 +7,7 @@ on:
       - "v*"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   appimage:
@@ -29,3 +29,24 @@ jobs:
           name: music-constellation-appimage
           path: dist-release/*
           retention-days: 30
+      - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG_NAME#v}"
+          awk -v version="$version" '
+            index($0, "## [" version "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "No changelog section found for version $version" >&2
+            exit 1
+          fi
+          gh release create "$TAG_NAME" dist-release/* \
+            --title "Music Constellation $TAG_NAME" \
+            --notes-file release-notes.md \
+            --verify-tag

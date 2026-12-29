@@ -2,7 +2,7 @@
 
 **Explorez votre bibliothèque beets comme une constellation interactive.**
 
-![Version](https://img.shields.io/badge/version-3.0.0-blue)
+![Version](https://img.shields.io/badge/version-3.1.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Linux%20x86__64-orange)
 
@@ -29,8 +29,8 @@ compilations, puis propose une exploration progressive des genres, artistes, alb
 2. Rendez-la exécutable puis lancez-la :
 
    ```bash
-   chmod +x "Music Constellation_3.0.0_amd64.AppImage"
-   ./"Music Constellation_3.0.0_amd64.AppImage"
+   chmod +x "Music Constellation_3.1.0_amd64.AppImage"
+   ./"Music Constellation_3.1.0_amd64.AppImage"
    ```
 
 3. Cliquez sur **Importer beets** et sélectionnez votre `library.db`.
